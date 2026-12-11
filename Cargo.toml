@@ -23,9 +23,10 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 walkdir = "3"
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 getrandom = "0.4"
+unsafe-libopus = "0.2.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

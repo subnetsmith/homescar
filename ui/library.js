@@ -1,72 +1,34 @@
-import { surface, settle, draggable } from "./gl.js";
-import { clock, el, key, list, shortcuts } from "./list.js";
+import { settle, draggable } from "./piece.js";
+import { clock, el, key, list, shortcuts, sleeve } from "./list.js";
+import { choose } from "./playlists.js";
 
-const { invoke, convertFileSrc } = window.__TAURI__.core;
+const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-// The rock the shell lives on. The bite out of its left side is the home scar: the shell fits it exactly.
-const ROCK = `
-const vec2 SCAR = vec2(-86., 260.), BITE = vec2(158., 134.);
-float scar(vec2 p) { return (length((p - SCAR) / BITE) - 1.) * 134.; }
-float shape(vec2 p) {
-  vec2 q = p - vec2(404., 258.);
-  float s = box(q, vec2(382., 244.), 74.) + (fbm(p * .012 + 3.) - .5) * 34. + (noise(p * .07) - .5) * 4.;
-  return max(s, -scar(p) + (noise(p * .06 + 8.) - .5) * 3.);
-}
-float height(vec2 p) {
-  float s = -shape(p), k = clamp(s / 22., 0., 1.);
-  float h = 15. * sqrt(1. - (1. - k) * (1. - k));
-  // layers, tilted, the way slate breaks
-  float layer = p.y * .055 + p.x * .016 + fbm(p * .011) * 5.;
-  h += (smoothstep(.0, .35, fract(layer)) + floor(layer) * .02) * 2.2 + fbm(p * .07) * 6. + noise(p * .7) * .55;
-  // years of a limpet grinding round in the same place
-  float r = scar(p);
-  h += sin(r * .85 + noise(p * .05) * 2.) * .9 * smoothstep(26., 2., r);
-  return h;
-}
-void main() {
-  vec2 p = here(); float s = shape(p), mask = smoothstep(.6, -.6, s);
-  vec4 under = vec4(0., 0., 0., .45 * smoothstep(13., -9., shape(p - vec2(2., 7.))));
-  vec2 e = vec2(.7, 0.);
-  vec3 n = normalize(vec3(height(p - e.xy) - height(p + e.xy), height(p - e.yx) - height(p + e.yx), 1.7));
-  float r = scar(p), wet = smoothstep(120., 0., r);
-  vec3 c = mix(vec3(.26, .30, .30), vec3(.40, .42, .38), fbm(p * .02));
-  c = mix(c, vec3(.33, .29, .33), smoothstep(.5, .75, fbm(p * .009 + 20.)) * .6);
-  c = mix(c, vec3(.56, .55, .47), smoothstep(22., 3., r) * .7);
-  // lichen: a few grey-gold rosettes away from the water
-  float l = smoothstep(.66, .72, fbm(p * .035 + 40.)) * (1. - wet) * (.5 + .5 * noise(p * .5));
-  c = mix(c, vec3(.72, .58, .25), l * .75);
-  c *= 1. - .3 * wet;
-  float sheen = pow(max(dot(n, normalize(LAMP + vec3(0., 0., 1.))), 0.), 24.);
-  vec3 lit = c * (.36 + .95 * max(dot(n, LAMP), 0.)) + sheen * (.10 + .34 * wet);
-  vec4 top = vec4(clamp(lit, 0., 1.), mask);
-  colour = vec4(over(top, under), top.a + under.a * (1. - top.a));
-}`;
+const piece = document.getElementById("piece"), well = document.getElementById("well"), top_ = document.getElementById("top");
 
-const skin = document.getElementById("skin"), well = document.getElementById("well"), top_ = document.getElementById("top");
-const rock = surface(skin, ROCK);
-
-let songs = [], albums = [], now = null, rows = null, folders = [];
-// where you are: a view, and an album or artist opened inside it
-let view = { name: "albums" };
+let songs = [], byId = new Map(), albums = [], now = null, rows = null, folders = [], lists = [];
+// where you are: a view, and an album, artist or playlist opened inside it
+let view = { name: localStorage.tab ?? "albums" };
 
 const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const find = el("input", { type: "search", placeholder: "Search", ariaLabel: "Search your library", spellcheck: false, oninput: () => {
-  if (view.name === "folders" || view.album) view = { name: "songs" };
+  if (view.name === "folders" || view.album || view.playlist) view = { name: "songs" };
   show();
 } });
-const tabs = Object.entries({ albums: "Albums", artists: "Artists", songs: "Songs", folders: "Folders" }).map(([name, label]) => {
+const tabs = Object.entries({ albums: "Albums", artists: "Artists", songs: "Songs", playlists: "Playlists", folders: "Folders" }).map(([name, label]) => {
   const b = el("button", { className: "key", textContent: label, onclick: () => go({ name }) });
   b.dataset.name = name;
   return b;
 });
 const progress = el("span", { className: "dim" });
 const shut = key("Put the library away (L)", "close", () => invoke("panel", { name: "library" }));
-shut.className = "key round";
+shut.className = "key round shut";
 top_.append(...tabs, progress, el("span", { className: "gap" }), find, shut);
 
 function go(to) {
   view = to;
+  localStorage.tab = to.name;
   well.scrollTop = 0;
   show();
 }
@@ -75,14 +37,9 @@ const words = () => fold(find.value).split(/\s+/).filter(Boolean);
 const matching = (list, text) => { const w = words(); return w.length ? list.filter((x) => w.every((q) => text(x).includes(q))) : list; };
 const plural = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
-function sleeve(album) {
-  // the letter shows until the picture arrives, and stays if there isn't one
-  const img = el("img", { loading: "lazy", alt: "", src: convertFileSrc(String(album.songs[0].id), "cover"), onerror: () => img.remove() });
-  return el("div", { className: "sleeve" }, [...(album.name || "?")][0], img);
-}
-
 const ids = (list) => list.map((t) => t.id);
 const playFrom = (list, i) => invoke("play_tracks", { ids: ids(list), start: i });
+const shuffled = async (list) => { await invoke("set_shuffle", { on: true }); playFrom(list, Math.floor(Math.random() * list.length)); };
 const add = (list, next = false) => {
   invoke("enqueue", { ids: ids(list), next });
   note(`${plural(list.length, "song")} ${next ? "up next" : "added"}`);
@@ -90,14 +47,16 @@ const add = (list, next = false) => {
 let noteTimer;
 const note = (text) => { progress.textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => (progress.textContent = ""), 2500); };
 
-function songRow(list, i, numbered) {
+const keep = (list) => choose(well, ids(list), note);
+
+function songRow(list, i, numbered, ...more) {
   const t = list[i];
   const r = el("div", {},
     el("span", { className: "num dim", textContent: numbered ? t.no || "" : "" }),
     el("span", { className: "grow", textContent: t.title }),
     ...(numbered && !t.mixed ? [] : [el("span", { className: "dim", style: "flex:.7", textContent: t.artist })]),
     ...(numbered ? [] : [el("span", { className: "dim", style: "flex:.7", textContent: t.album })]),
-    el("span", { className: "acts" }, key("Play next", "after", () => add([t], true)), key("Add to the queue", "add", () => add([t]))),
+    el("span", { className: "acts" }, key("Play next", "after", () => add([t], true)), key("Add to the queue", "add", () => add([t])), key("Add to a playlist", "list", () => keep([t])), ...more),
     el("span", { className: "dim", style: "width:86px;flex:none;text-align:right", textContent: t.kind }),
     el("span", { className: "dim time", textContent: clock(t.secs) }));
   if (!numbered) r.firstChild.remove();
@@ -115,7 +74,7 @@ const VIEWS = {
     if (view.artist !== undefined) shown = albums.filter((a) => a.artists.has(view.artist));
     const grid = el("div", { className: "albums" }, ...shown.map((a) => {
       const b = el("button", { className: "album", title: `${a.name || "No album"}\n${a.artist}`, onclick: () => go({ name: "albums", album: a.key, back: view }) },
-        sleeve(a), el("div", { className: "name", textContent: a.name || "No album" }), el("div", { className: "dim", textContent: a.artist }));
+        sleeve(a.songs[0].id, a.name), el("div", { className: "name", textContent: a.name || "No album" }), el("div", { className: "dim", textContent: a.artist }));
       b.classList.toggle("now", a.songs.some((t) => t.id === now?.track?.id));
       return b;
     }));
@@ -128,11 +87,10 @@ const VIEWS = {
   album() {
     const a = albums.find((a) => a.key === view.album);
     if (!a) return go({ name: "albums" });
-    const mins = Math.round(a.songs.reduce((s, t) => s + t.secs, 0) / 60);
-    const head = el("div", { className: "head" }, sleeve(a), el("div", { style: "min-width:0" },
+    const head = el("div", { className: "head" }, sleeve(a.songs[0].id, a.name), el("div", { style: "min-width:0" },
       el("h1", { textContent: a.name || "No album" }),
-      el("div", { className: "dim", textContent: [a.artist, a.songs[0].year || "", plural(a.songs.length, "song"), `${mins} min`].filter(Boolean).join(", ") }),
-      el("div", { className: "keys" }, keyed("Play", () => playFrom(a.songs, 0), true), keyed("Add to the queue", () => add(a.songs)), keyed("Back", () => go(view.back ?? { name: "albums" })))));
+      el("div", { className: "dim", textContent: [a.artist, a.songs[0].year || "", plural(a.songs.length, "song"), mins(a.songs)].filter(Boolean).join(", ") }),
+      el("div", { className: "keys" }, keyed("Play", () => playFrom(a.songs, 0), true), keyed("Shuffle", () => shuffled(a.songs)), keyed("Add to the queue", () => add(a.songs)), keyed("Add to a playlist", () => keep(a.songs)), keyed("Back", () => go(view.back ?? { name: "albums" })))));
     songList(a.songs, true, head);
   },
   artists() {
@@ -156,8 +114,64 @@ const VIEWS = {
   },
   songs() {
     const shown = matching(songs, (t) => t.text);
-    if (shown.length) songList(shown, false);
+    const head = el("div", { className: "keys", style: "padding:10px 9px 8px" }, keyed("Play all", () => playFrom(shown, 0), true),
+      keyed("Shuffle", () => shuffled(shown)), el("span", { className: "dim", textContent: plural(shown.length, "song") }));
+    if (shown.length) songList(shown, false, head);
     else well.replaceChildren(nothing());
+  },
+  playlists() {
+    const shown = matching(lists, (p) => fold(p.name));
+    const open = async () => {
+      const opened = await invoke("playlist_open").catch(note);
+      if (!opened) return;
+      await refill();
+      go({ name: "playlists", playlist: opened[0] });
+      note(opened[1]);
+    };
+    const head = el("div", { className: "keys", style: "padding:10px 9px 8px" }, keyed("Open an .m3u file...", open, !lists.length),
+      el("span", { className: "dim", textContent: lists.length ? plural(lists.length, "playlist") : "Or make one here: every song, album and queue has a button for it." }));
+    const into = (i) => go({ name: "playlists", playlist: shown[i].id });
+    rows = list(well, {
+      above: head,
+      count: () => shown.length,
+      row: (i) => {
+        const here = playable(shown[i]);
+        return el("div", {}, el("span", { className: "grow", textContent: shown[i].name }),
+          el("span", { className: "acts" }, key("Play", "play", () => playFrom(here, 0)), key("Add to the queue", "add", () => add(here)), key("Show its songs", "next", () => into(i))),
+          el("span", { className: "dim", textContent: `${plural(shown[i].songs.length, "song")}, ${mins(here)}` }));
+      },
+      enter: into,
+    });
+  },
+  playlist() {
+    const p = lists.find((p) => p.id === view.playlist);
+    if (!p) return go({ name: "playlists" });
+    const here = playable(p), away = p.songs.length - here.length;
+    const order = (places) => invoke("playlist_order", { id: p.id, order: places }).catch(note);
+    const places = p.songs.map((_, i) => i), without = (i) => order(places.toSpliced(i, 1));
+    const name = el("input", { type: "text", value: p.name, maxLength: 80, ariaLabel: "The playlist's name", spellcheck: false, className: "title",
+      onchange: () => invoke("playlist_rename", { id: p.id, name: name.value }).catch((e) => { name.value = p.name; note(e); }),
+      onkeydown: (e) => { e.stopPropagation(); if (e.key === "Escape") name.value = p.name; if (e.key === "Enter" || e.key === "Escape") name.blur(); } });
+    const bin = keyed("Throw away", () => {
+      if (bin.textContent === "Really?") return invoke("playlist_delete", { id: p.id }).then(() => go({ name: "playlists" }), note);
+      bin.textContent = "Really?";
+      setTimeout(() => (bin.textContent = "Throw away"), 4000);
+    });
+    const head = el("div", { className: "head" }, el("div", { style: "min-width:0;flex:1" }, name,
+      el("div", { className: "dim", textContent: `${plural(p.songs.length, "song")}, ${mins(here)}${away ? `, ${away} not in your library` : ""}` }),
+      el("div", { className: "keys" }, keyed("Play", () => playFrom(here, 0), true), keyed("Shuffle", () => here.length && shuffled(here)), keyed("Add to the queue", () => add(here)), bin, keyed("Back", () => go({ name: "playlists" })))));
+    rows = list(well, {
+      above: head,
+      count: () => p.songs.length,
+      row: (i) => {
+        const t = byId.get(p.songs[i].track), out = key("Take out of the playlist", "close", () => without(i));
+        return t ? songRow([t], 0, false, out)
+          : el("div", { className: "dim" }, el("span", { className: "grow", textContent: p.songs[i].file }), el("span", { className: "acts" }, out), el("span", { textContent: "not in your library" }));
+      },
+      enter: (i) => { const t = byId.get(p.songs[i].track); if (t) playFrom(here, p.songs.slice(0, i).filter((s) => byId.has(s.track)).length); },
+      del: without,
+      move: (from, to) => order(places.toSpliced(from, 1).toSpliced(to, 0, from)),
+    });
   },
   folders() {
     const music = keyed("Use my Music folder", () => grab(true), !folders.length);
@@ -170,6 +184,8 @@ const VIEWS = {
         keyed("Forget", () => invoke("remove_folder", { id: f.id }))))));
   },
 };
+const playable = (p) => p.songs.map((s) => byId.get(s.track)).filter(Boolean);
+const mins = (list) => `${Math.round(list.reduce((s, t) => s + t.secs, 0) / 60)} min`;
 const nothing = () => el("div", { className: "note dim", textContent: now?.scanning ? "Looking through your folders..." : `Nothing here matches "${find.value}".` });
 const grab = (music) => invoke("add_folder", { music }).catch((e) => note(e));
 
@@ -178,11 +194,12 @@ function show() {
   well.onscroll = null;
   if (!folders.length) view = { name: "folders" };
   tabs.forEach((b) => b.classList.toggle("on", b.dataset.name === view.name));
-  VIEWS[view.album !== undefined ? "album" : view.name]();
+  VIEWS[view.album !== undefined ? "album" : view.playlist ? "playlist" : view.name]();
 }
 
 async function refill() {
-  [songs, folders] = await Promise.all([invoke("tracks"), invoke("folders")]);
+  [songs, folders, lists] = await Promise.all([invoke("tracks"), invoke("folders"), invoke("playlists")]);
+  byId = new Map(songs.map((t) => [t.id, t]));
   const by = new Map();
   for (const t of songs) {
     t.text = fold([t.title, t.artist, t.album, t.album_artist].join(" "));
@@ -208,16 +225,32 @@ function hear(state) {
   else if (view.name === "albums") { const top = well.scrollTop; show(); well.scrollTop = top; }
 }
 
-draggable(skin);
+draggable(piece);
 draggable(top_, (e) => !e.target.closest("button, input"));
 shortcuts(invoke, () => now);
 addEventListener("keydown", (e) => {
   if (e.key === "f" && e.ctrlKey) { e.preventDefault(); find.select(); }
-  if (e.key === "Escape") { if (find.value) { find.value = ""; show(); } else if (view.back || view.artist !== undefined) go(view.back ?? { name: "artists" }); }
+  if (e.key === "Escape") { if (find.value) { find.value = ""; show(); } else if (view.back || view.artist !== undefined || view.playlist) go(view.back ?? { name: view.playlist ? "playlists" : "artists" }); }
 });
 await listen("now", (e) => hear(e.payload));
 await listen("scan", (e) => note(`Looking... ${plural(e.payload, "song")}`));
 await listen("library", refill);
+await listen("playlists", async () => {
+  lists = await invoke("playlists");
+  if (view.name !== "playlists") return;
+  const at = rows?.at() ?? -1, top = well.scrollTop, focus = document.activeElement.matches("[role=listbox]");
+  show();
+  well.scrollTop = top;
+  rows.select(at, focus);
+});
+// show the song that's playing, in its album
+await listen("reveal", () => {
+  const a = albums.find((a) => a.songs.some((t) => t.id === now?.track?.id));
+  if (!a) return;
+  find.value = "";
+  go({ name: "albums", album: a.key });
+  rows.show(a.songs.findIndex((t) => t.id === now.track.id));
+});
 hear(await invoke("now"));
 await refill();
-await settle(skin, () => rock.draw());
+await settle(piece);

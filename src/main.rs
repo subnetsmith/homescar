@@ -3,21 +3,26 @@
 mod desk;
 mod engine;
 mod library;
+mod opus;
+mod playlists;
 mod queue;
 mod resample;
+mod settings;
 
 use desk::{Desk, Places};
 use engine::{Engine, Source};
 use library::{Folder, Library, Res, Track};
+use playlists::Playlist;
 use queue::{Entry, Queue, Repeat};
 use serde::{Deserialize, Serialize};
+use settings::Settings;
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -52,6 +57,8 @@ struct App {
     desk: Desk,
     keys: Mutex<Option<MediaControls>>,
     volume: Mutex<f32>,
+    /// How loud it was before it was muted.
+    unmuted: Mutex<f32>,
     /// Where to pick up the song that was playing when Homescar last closed.
     resume: Mutex<f64>,
     scanning: AtomicBool,
@@ -176,7 +183,9 @@ impl App {
     }
 
     fn seek(&self, to: f64) {
-        let to = if to.is_finite() { to.max(0.0) } else { 0.0 };
+        // past the end means the end: the last moment of it, so it finishes and runs on
+        let end = self.now().track.map_or(f64::MAX, |t| t.secs - 0.3);
+        let to = if to.is_finite() { to.min(end).max(0.0) } else { 0.0 };
         match self.engine.now().0 {
             0 => *lock(&self.resume) = to,
             uid => self.engine.play(uid, to),
@@ -264,10 +273,17 @@ fn follow(me: Arc<App>, app: AppHandle) {
         std::thread::sleep(Duration::from_millis(60));
         let uid = me.engine.now().0;
         if uid != last {
-            if uid != 0 {
-                lock(&me.hub.queue).current = uid;
-            } else if !me.engine.paused() {
+            // when someone chose it, it's the current one already
+            let by_itself = if uid != 0 {
+                std::mem::replace(&mut lock(&me.hub.queue).current, uid) != uid
+            } else {
+                !me.engine.paused()
+            };
+            if by_itself && uid == 0 {
                 me.finish();
+            }
+            if by_itself {
+                let _ = app.emit("ran_on", ());
             }
             last = uid;
             me.tell(&app);
@@ -304,10 +320,39 @@ fn frame(me: Me) -> (f64, [f32; engine::BANDS]) {
     (me.at(), me.engine.bands())
 }
 
+/// The bytes a page asked for ("bytes=from-to", or from the start), a megabyte at most: where they begin, them, and the file's length.
+fn piece_of(file: &Path, range: &str) -> std::io::Result<(u64, Vec<u8>, u64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (from, to) = range.strip_prefix("bytes=").and_then(|r| r.split_once('-')).unwrap_or(("", ""));
+    let from: u64 = from.parse().unwrap_or(0);
+    let most = to.parse::<u64>().map_or(1 << 20, |to| to.saturating_add(1).saturating_sub(from).min(1 << 20));
+    let mut f = std::fs::File::open(file)?;
+    let all = f.metadata()?.len();
+    f.seek(SeekFrom::Start(from))?;
+    let mut data = vec![];
+    f.take(most).read_to_end(&mut data)?;
+    Ok((from, data, all))
+}
+
 #[tauri::command]
 fn toggle(app: AppHandle, me: Me) {
     me.toggle();
     me.tell(&app);
+}
+
+/// One of the sounds in ui/sounds, which are all 44.1 kHz, 16 bit, one channel.
+fn recording(wav: &[u8]) -> Vec<[f32; 2]> {
+    wav.get(44..).unwrap_or_default().as_chunks().0.iter().map(|b| [i16::from_le_bytes(*b) as f32 / 32768.0; 2]).collect()
+}
+
+/// The sound of a key, or of something the player does.
+#[tauri::command(async)]
+fn click(app: AppHandle, me: Me, name: &str) {
+    let loud = settings(me.clone()).clicks();
+    // only finds what was built into the app
+    if let Some(wav) = app.asset_resolver().get(format!("sounds/{name}.wav")).filter(|_| loud > 0.0) {
+        me.engine.click(&recording(&wav.bytes), 44100, loud);
+    }
 }
 
 #[tauri::command]
@@ -328,6 +373,13 @@ fn set_volume(app: AppHandle, me: Me, v: f32) {
     *lock(&me.volume) = v;
     me.engine.set_volume(v);
     me.tell(&app);
+}
+
+#[tauri::command]
+fn mute(app: AppHandle, me: Me) {
+    let v = *lock(&me.volume);
+    let to = if v > 0.0 { *lock(&me.unmuted) = v; 0.0 } else { *lock(&me.unmuted) };
+    set_volume(app, me, to);
 }
 
 #[tauri::command]
@@ -405,8 +457,17 @@ fn queue_move(app: AppHandle, me: Me, uid: u64, to: usize) {
 
 #[tauri::command]
 fn queue_clear(app: AppHandle, me: Me) {
-    lock(&me.hub.queue).clear();
-    me.play(0, 0.0);
+    let playing = me.playing();
+    lock(&me.hub.queue).clear(playing);
+    if !playing {
+        me.play(0, 0.0);
+    }
+    me.tell_queue(&app);
+}
+
+#[tauri::command]
+fn queue_unclear(app: AppHandle, me: Me) {
+    lock(&me.hub.queue).unclear();
     me.tell_queue(&app);
 }
 
@@ -418,6 +479,75 @@ fn tracks(me: Me) -> Res<Vec<Track>> {
 #[tauri::command(async)]
 fn folders(me: Me) -> Res<Vec<Folder>> {
     me.hub.library.folders()
+}
+
+#[tauri::command(async)]
+fn playlists(me: Me) -> Res<Vec<Playlist>> {
+    me.hub.library.playlists()
+}
+
+#[tauri::command(async)]
+fn playlist_new(app: AppHandle, me: Me, name: String, ids: Vec<i64>) -> Res<i64> {
+    told(&app, me.hub.library.playlist_new(&name, &ids))
+}
+
+#[tauri::command(async)]
+fn playlist_add(app: AppHandle, me: Me, id: i64, ids: Vec<i64>) -> Res<()> {
+    told(&app, me.hub.library.playlist_add(id, &ids))
+}
+
+#[tauri::command(async)]
+fn playlist_order(app: AppHandle, me: Me, id: i64, order: Vec<usize>) -> Res<()> {
+    told(&app, me.hub.library.playlist_order(id, &order))
+}
+
+#[tauri::command(async)]
+fn playlist_rename(app: AppHandle, me: Me, id: i64, name: String) -> Res<()> {
+    told(&app, me.hub.library.playlist_rename(id, &name))
+}
+
+#[tauri::command(async)]
+fn playlist_delete(app: AppHandle, me: Me, id: i64) -> Res<()> {
+    told(&app, me.hub.library.playlist_delete(id))
+}
+
+/// Picks an .m3u file and takes it in. None: you changed your mind.
+#[tauri::command(async)]
+fn playlist_open(app: AppHandle, window: WebviewWindow, me: Me) -> Res<Option<(i64, String)>> {
+    let picked = app.dialog().file().set_parent(&window).set_title("Open a playlist").add_filter("Playlists", &["m3u", "m3u8"]).blocking_pick_file();
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    told(&app, me.hub.library.playlist_open(&path)).map(Some)
+}
+
+/// Every window that shows playlists looks again.
+fn told<T>(app: &AppHandle, done: Res<T>) -> Res<T> {
+    let _ = app.emit("playlists", ());
+    done
+}
+
+#[tauri::command]
+fn settings(me: Me) -> Settings {
+    let saved = me.hub.library.saved("settings");
+    saved.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+#[tauri::command(async)]
+fn change(app: AppHandle, me: Me, to: Settings) -> Res<()> {
+    if !to.sound() {
+        return Err("not settings".into());
+    }
+    let was = settings(me.clone());
+    if to.on_top != was.on_top {
+        me.desk.keep_on_top(&app, to.on_top);
+    }
+    if to.overlay_through != was.overlay_through {
+        me.desk.let_clicks_through(&app, to.overlay_through);
+    }
+    me.desk.wear(&app, to.look());
+    me.desk.resize(&app, to.size());
+    me.hub.library.save("settings", &serde_json::to_string(&to).map_err(|e| e.to_string())?)?;
+    let _ = app.emit("settings", to);
+    Ok(())
 }
 
 /// Opens the system's folder picker, or takes your Music folder if `music` is set.
@@ -436,6 +566,27 @@ fn add_folder(app: AppHandle, window: WebviewWindow, me: Me, music: bool) -> Res
     Ok(())
 }
 
+/// Folders dropped on any piece join the library, and playlists join the others.
+fn dropped(app: &AppHandle, me: &Arc<App>, paths: &[PathBuf]) {
+    let folders: Vec<_> = paths.iter().filter(|p| p.is_dir()).collect();
+    let lists: Vec<_> = paths.iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("m3u8"))).collect();
+    if folders.is_empty() && lists.is_empty() {
+        *lock(&me.hub.trouble) = Some("drop a folder or a playlist, not a song".into());
+    }
+    for p in lists {
+        *lock(&me.hub.trouble) = Some(told(app, me.hub.library.playlist_open(p)).map_or_else(|e| e, |(_, said)| said));
+    }
+    for f in &folders {
+        if let Err(e) = me.hub.library.add_folder(f) {
+            *lock(&me.hub.trouble) = Some(e);
+        }
+    }
+    me.tell(app);
+    if !folders.is_empty() {
+        me.scan(app);
+    }
+}
+
 #[tauri::command(async)]
 fn remove_folder(app: AppHandle, me: Me, id: i64) -> Res<()> {
     me.hub.library.remove_folder(id)?;
@@ -451,11 +602,11 @@ fn rescan(app: AppHandle, me: Me) {
 }
 
 #[tauri::command]
-fn cut(window: WebviewWindow, rows: Vec<[i32; 4]>) -> Res<()> {
+fn cut(window: WebviewWindow, me: Me, rows: Vec<[i32; 4]>) -> Res<()> {
     if rows.is_empty() || rows.len() > 20_000 || rows.iter().flatten().any(|v| !(0..=20_000).contains(v)) {
         return Err("not a shape".into());
     }
-    desk::cut(&window, &rows)
+    me.desk.cut(&window, &rows, settings(me.clone()).overlay_through)
 }
 
 #[tauri::command]
@@ -463,10 +614,31 @@ fn ready(window: WebviewWindow, me: Me) {
     me.desk.ready(&window);
 }
 
+/// A page hit an error. If the shell never managed to draw itself there's nothing on screen, so say it out loud.
+#[tauri::command]
+fn broken(app: AppHandle, window: WebviewWindow, why: String, fatal: bool) {
+    let why: String = why.chars().take(500).collect();
+    eprintln!("{}: {why}", window.label());
+    if fatal && window.label() == desk::SHELL {
+        let after = app.clone();
+        let say = app.dialog().message(why).title("Homescar couldn't start").kind(MessageDialogKind::Error);
+        say.show(move |_| after.exit(1));
+    }
+}
+
 #[tauri::command]
 fn panel(app: AppHandle, me: Me, name: String) {
     me.desk.toggle(&app, &name);
     me.tell(&app);
+}
+
+/// Opens the library at the song that's playing.
+#[tauri::command]
+fn reveal(app: AppHandle, me: Me) {
+    if !me.desk.open_panels().iter().any(|p| p == "library") {
+        panel(app.clone(), me, "library".into());
+    }
+    let _ = app.emit("reveal", ());
 }
 
 #[tauri::command]
@@ -479,6 +651,12 @@ fn drag(window: WebviewWindow, me: Me, step: String) {
             me.dirty.store(true, Relaxed);
         }
     }
+}
+
+/// The television takes the whole screen.
+#[tauri::command]
+fn fill(app: AppHandle, me: Me, on: bool) {
+    me.desk.fill(&app, on);
 }
 
 #[tauri::command]
@@ -550,6 +728,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         desk: Desk::default(),
         keys: Mutex::new(None),
         volume: Mutex::new(saved.volume),
+        unmuted: Mutex::new(0.5),
         resume: Mutex::new(saved.at),
         scanning: AtomicBool::new(false),
         dirty: AtomicBool::new(false),
@@ -557,8 +736,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
     app.manage(me.clone());
     let handle = app.handle().clone();
-    me.desk.build(&handle, saved.places)?;
+    let settings = settings(app.state());
+    me.desk.build(&handle, saved.places, settings.look(), settings.size())?;
     *lock(&me.keys) = media_keys(&handle, &me);
+    if settings.overlay_through {
+        me.desk.let_clicks_through(&handle, true);
+    }
+    if settings.on_top {
+        me.desk.keep_on_top(&handle, true);
+    }
+    if settings.play_on_start {
+        me.toggle();
+    }
     me.scan(&handle);
     std::thread::spawn(move || follow(me, handle));
     Ok(())
@@ -572,8 +761,12 @@ fn main() {
         std::env::set_var("GDK_BACKEND", "x11");
     }
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| surface(app)))
+    let mut app = tauri::Builder::default();
+    // opening it twice brings up the first one, but a copy with its own data folder is a player of its own
+    if std::env::var_os("HOMESCAR_DATA").is_none() {
+        app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| surface(app)));
+    }
+    let app = app
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("cover", |ctx, request, reply| {
             let me = ctx.app_handle().state::<Arc<App>>().inner().clone();
@@ -590,8 +783,33 @@ fn main() {
                 }
             });
         })
+        .register_asynchronous_uri_scheme_protocol("film", |ctx, request, reply| {
+            let me = ctx.app_handle().state::<Arc<App>>().inner().clone();
+            let id = request.uri().path().trim_start_matches('/').parse::<i64>();
+            let range = request.headers().get("Range").and_then(|r| r.to_str().ok()).unwrap_or("").to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let file = id.ok().and_then(|id| me.hub.library.film(id));
+                let r = tauri::http::Response::builder();
+                let r = match file.and_then(|f| piece_of(&f, &range).ok()) {
+                    Some((from, data, all)) if !data.is_empty() => r
+                        .status(206)
+                        .header("Content-Type", "video/mp4")
+                        .header("Accept-Ranges", "bytes")
+                        .header("Content-Range", format!("bytes {from}-{}/{all}", from + data.len() as u64 - 1))
+                        .body(data),
+                    Some((_, _, all)) => r.status(416).header("Content-Range", format!("bytes */{all}")).body(vec![]),
+                    None => r.status(404).body(vec![]),
+                };
+                if let Ok(r) = r {
+                    reply.respond(r);
+                }
+            });
+        })
         .setup(setup)
         .on_window_event(|w, e| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = e {
+                dropped(w.app_handle(), &w.state::<Arc<App>>(), paths);
+            }
             // closing a panel from outside (Alt+F4) puts it away; closing the shell closes everything
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
                 if w.label() == desk::SHELL {
@@ -607,8 +825,9 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            now, frame, toggle, step, seek, set_volume, set_shuffle, set_repeat, play_tracks, enqueue, queue, queue_jump, queue_remove,
-            queue_move, queue_clear, tracks, folders, add_folder, remove_folder, rescan, cut, ready, panel, drag, minimise, quit
+            now, frame, toggle, click, step, seek, set_volume, mute, set_shuffle, set_repeat, play_tracks, enqueue, queue, queue_jump, queue_remove,
+            queue_move, queue_clear, queue_unclear, tracks, folders, playlists, playlist_new, playlist_add, playlist_order,
+            playlist_rename, playlist_delete, playlist_open, settings, change, add_folder, remove_folder, rescan, cut, ready, broken, panel, reveal, drag, fill, minimise, quit
         ])
         .build(tauri::generate_context!());
     match app {
@@ -621,5 +840,40 @@ fn main() {
             eprintln!("Homescar couldn't start: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `recording` takes their shape on trust, so they had better have it.
+    #[test]
+    fn every_sound_is_the_right_shape() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/sounds");
+        let files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| std::fs::read(f.unwrap().path()).unwrap()).collect();
+        assert_eq!(files.len(), 9 * 5);
+        for wav in files {
+            assert_eq!(&wav[20..36], b"\x01\0\x01\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x10\0");
+            assert_eq!(&wav[36..40], b"data");
+            let frames = recording(&wav);
+            assert_eq!(frames.len() * 2 + 44, wav.len());
+            assert!(frames.iter().any(|f| f[0].abs() > 0.2), "silent");
+        }
+    }
+
+    #[test]
+    fn serves_a_video_piece_by_piece() {
+        let file = std::env::temp_dir().join(format!("homescar-{}.mp4", std::process::id()));
+        std::fs::write(&file, vec![7; (1 << 20) + 10]).unwrap();
+        let got = |range| piece_of(&file, range).map(|(from, data, all)| (from, data.len(), all)).unwrap();
+        let all = (1 << 20) + 10;
+        assert_eq!(got("bytes=0-"), (0, 1 << 20, all), "a megabyte at most");
+        assert_eq!(got("bytes=1048576-"), (1 << 20, 10, all));
+        assert_eq!(got("bytes=5-9"), (5, 5, all));
+        assert_eq!(got("bytes=9-5").1, 0);
+        assert_eq!(got("bytes=99999999999-").1, 0, "past the end there is nothing");
+        assert_eq!(got("nonsense"), (0, 1 << 20, all));
+        std::fs::remove_file(&file).unwrap();
     }
 }

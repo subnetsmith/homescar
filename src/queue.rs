@@ -26,6 +26,9 @@ pub struct Queue {
     pub shuffle: bool,
     pub repeat: Repeat,
     last_uid: u64,
+    /// What the last clear() took away, and what was current then.
+    #[serde(skip)]
+    cleared: (Vec<Entry>, u64),
 }
 
 impl Queue {
@@ -50,6 +53,7 @@ impl Queue {
     /// Throw the old queue away and start on `tracks[start]`.
     pub fn replace(&mut self, tracks: &[i64], start: usize) {
         self.entries = self.make(tracks);
+        self.cleared = Default::default();
         self.current = self.entries.get(start).or(self.entries.first()).map_or(0, |e| e.uid);
         if self.shuffle {
             self.set_shuffle(true);
@@ -85,9 +89,22 @@ impl Queue {
         }
     }
 
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.current = 0;
+    /// Empty it, apart from the current song if that is to stay.
+    pub fn clear(&mut self, keep_current: bool) {
+        let kept = self.entries.iter().copied().filter(|e| keep_current && e.uid == self.current).collect();
+        self.cleared = (std::mem::replace(&mut self.entries, kept), self.current);
+        self.current = self.entries.first().map_or(0, |e| e.uid);
+    }
+
+    /// Put back what clear() took, with anything added since at the end.
+    pub fn unclear(&mut self) {
+        let (mut all, was) = std::mem::take(&mut self.cleared);
+        let new: Vec<_> = self.entries.iter().filter(|e| !all.contains(e)).copied().collect();
+        all.extend(new);
+        self.entries = all;
+        if self.current == 0 {
+            self.current = was;
+        }
     }
 
     /// Off puts everything back in the order it was added. On mixes it, with the current song first.
@@ -183,5 +200,22 @@ mod tests {
         q.replace(&[7], 0);
         assert_eq!(q.remove(q.current), Some(0));
         assert_eq!(q.skip(0, 1), None);
+    }
+
+    #[test]
+    fn clearing_can_be_undone() {
+        let mut q = Queue::default();
+        q.replace(&[1, 2, 3], 1);
+        q.clear(true);
+        assert_eq!((tracks(&q), q.track(q.current)), (vec![2], Some(2)), "the song that's playing stays");
+        q.append(&[4]);
+        q.unclear();
+        assert_eq!((tracks(&q), q.track(q.current)), (vec![1, 2, 3, 4], Some(2)));
+        q.clear(false);
+        assert_eq!((q.entries.len(), q.current), (0, 0));
+        q.unclear();
+        assert_eq!((tracks(&q), q.track(q.current)), (vec![1, 2, 3, 4], Some(2)));
+        q.unclear();
+        assert_eq!(tracks(&q), [1, 2, 3, 4], "undoing twice changes nothing");
     }
 }

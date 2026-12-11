@@ -21,7 +21,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libasound2-dev libssl-dev librsvg2-dev libxdo-dev patchelf file xvfb imagemagick dbus-x11 x11-utils
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libasound2-dev libssl-dev librsvg2-dev libxdo-dev patchelf file xvfb imagemagick dbus-x11 x11-utils picom hsetroot xdotool pulseaudio pulseaudio-utils libasound2-plugins ffmpeg
       - uses: actions/cache@v4
         with:
           path: |
@@ -35,9 +35,9 @@ jobs:
         run: mkdir out && cp target/release/bundle/${{ matrix.bundle }}/${{ matrix.file }} out/${{ matrix.as }}
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.as }}", path: out/ }
-      - name: The finished app opens and draws itself
+      - name: Use the finished app like a person would
         if: runner.os == 'Linux'
-        run: dbus-run-session -- bash tools/try_linux.sh "$PWD/out/${{ matrix.as }}"
+        run: dbus-run-session -- python3 tools/try_linux.py "out/${{ matrix.as }}"
       - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with: { name: linux-check, path: check/, if-no-files-found: ignore }

@@ -1,36 +1,74 @@
 # Homescar
 
-A music player shaped like a limpet. It sits on your desktop, its ridges rise with the music, and light
-comes through the shell while something plays.
+A music player you can wear as a limpet, a tape recorder, an old television or twelve other things. It sits on your
+desktop cut to its own shape, and moves with the music.
 
-![The shell playing a song, docked to its library (a slab of rock) and its queue (a mermaid's purse)](docs/homescar.png)
+![The limpet playing a song, with its settings, its queue, its library and the small overlay around it, all cut from rock](docs/homescar.png)
 
-*The bands and records in this picture are made up.*
+*The bands and records in these pictures are made up.*
 
 A home scar is the mark a limpet grinds into its rock, and goes back to after every trip. This one also goes
 back to the spot where you left it.
 
-**This is 0.1, an early version.** It plays your own music files. Skins, the equaliser, Jellyfin and radio are
+**This is 0.1, an early version.** It plays your own music files. Shareable skins, the equaliser, Jellyfin and radio are
 [still to come](#what-comes-next).
+
+## The players
+
+![All fifteen](docs/looks.png)
+
+- **Shells:** Limpet, Night dive, Squid ink. They light up from inside.
+- **Things:** Tape recorder, Old TV, Round scope, Walkman, Needle meter, 90s laptop, Craft hour, Bizarre. The reels turn,
+  the needle swings, and on Windows the television shows the picture of an MP4 video.
+- **Plain players:** Simple, Simple dark, Frutiger Aero, Streaming.
+
+Right-click the player to change it. Change any of its colours in Settings and it becomes your own, which you can name
+and keep. Everything can be drawn at 100, 125, 150 or 200%.
+
+The shells and things also sound like what they are: keys click, tape clunks, the television warms up. Settings has a
+volume for that, and a way to mute it. The plain players are silent.
 
 ## Using it
 
-| To | Do this |
-|---|---|
-| Play or pause | Click the peak, or press Space |
-| Jump within a song | Click or drag along the rim, or press Left and Right |
-| Change the volume | Turn the cone by its outer ridges, scroll over the shell, or press Up and Down |
-| Change song | The two barnacles beside the peak, or Ctrl+Left and Ctrl+Right |
-| Open the library or queue | The barnacles on the edge, or L and Q |
-| Move it | Drag the middle of the shell, or the rock or leather of a panel |
+Every button says what it does when you point at it. There are keys too:
 
-Panels click into place beside the shell and move with it. Drag one away and it stays where you put it.
+| To | Press, or do this |
+|---|---|
+| Play or pause | Space |
+| Jump within a song | Left and Right |
+| Change song | Ctrl+Left and Ctrl+Right |
+| Change the volume | Up and Down, or scroll over the player |
+| Mute | M, or the middle mouse button |
+| Open the library, queue, settings or overlay | L, Q, S and O |
+| Change the player or a setting | Right-click the player or the overlay |
+| Find the song that's playing | G |
+| Fill the screen with a video (Windows) | F, or double-click the television. Escape goes back |
+| Add music | Choose a folder in the library, or drop one on any window |
+| Move it | Drag it anywhere that isn't a button |
+
+Panels click into place beside the player and move with it. Drag one away and it stays where you put it.
+
+Cleared the queue by mistake? The button says Undo for ten seconds.
 
 Your keyboard's media keys work, and the song shows up in the system's own media controls.
 
+## Playlists
+
+Select songs or an album in the library and choose *Add to a playlist*, or keep the whole queue as one. They're in the
+library's Playlists tab, where you can drag songs into order. Drop an `.m3u` or `.m3u8` file on Homescar to bring a
+playlist in from another player.
+
+## The overlay
+
+Press O for a small player that stays over your other windows. Drag it where you like; its buttons come out when
+the mouse is on it. In Settings you can make it see-through, or let clicks go through it to whatever is underneath.
+
+It stays over windows and borderless games. A game in exclusive full screen draws over everything, so use
+borderless mode there.
+
 ## What it does
 
-- Plays FLAC, MP3, AAC and Apple Lossless (M4A), Ogg Vorbis, WAV and AIFF. Not Opus yet.
+- Plays FLAC, MP3, AAC and Apple Lossless (M4A), Ogg Vorbis, Opus, WAV and AIFF, and the sound of MP4 videos.
 - Plays albums without gaps, including MP3s, whose files have silence added at both ends.
 - Converts sample rates with its own filter, tested to come out accurate to better than 16 bits.
 - Keeps an album together when a guest on one song would split it in two.
@@ -61,16 +99,19 @@ cargo test
 
 | File | What is in it |
 |---|---|
-| `src/engine.rs` | Decoding, gapless playback, the sound device, the ridges' levels |
+| `src/engine.rs` | Decoding, gapless playback, the sound device, the levels the players move to |
+| `src/opus.rs` | Opus, which the decoding library doesn't have |
 | `src/resample.rs` | The sample rate converter |
 | `src/queue.rs` | What plays next: shuffle, repeat, reordering |
-| `src/library.rs` | Folders, tags, albums, covers |
-| `src/desk.rs` | The windows: docking, odd shapes, going home |
-| `ui/` | The shell, rock and purse, each drawn by a shader |
+| `src/library.rs`, `src/playlists.rs` | Folders, tags, albums, covers, playlists |
+| `src/settings.rs` | The settings and the player you picked |
+| `src/desk.rs` | The windows: docking, odd shapes, sizes, going home |
+| `ui/` | The pages. Every player's look is in `looks.css`, its pictures in `art/` and its sounds in `sounds/` |
+| `tools/try_linux.py` | Uses the finished Linux app the way a person would |
 
 ## What comes next
 
-1. **0.2** Skins: one file you can share, an editor, and old Winamp `.wsz` skins
+1. **0.2** Skins: your own shapes and pictures in one file you can share, and old Winamp `.wsz` skins
 2. **0.3** Equaliser, crossfade, volume levelling, speed, your own keys
 3. **0.4** Jellyfin, internet radio, network shares
 4. **0.5** Visualisers, playlists that fill themselves, play counts, tag and cover editing
@@ -78,4 +119,5 @@ cargo test
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+The code is MIT, see [LICENSE](LICENSE). The shells, objects and sounds are real ones that people gave away:
+[CREDITS.md](CREDITS.md) says whose.

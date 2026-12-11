@@ -8,7 +8,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: cover: http://cover.localhost; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: cover: http://cover.localhost; media-src film: http://film.localhost; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
@@ -18,6 +18,7 @@
     "license": "MIT",
     "shortDescription": "A music player shaped like a limpet",
     "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": ["CREDITS.md"],
     "windows": { "nsis": { "installMode": "currentUser" } }
   }
 }

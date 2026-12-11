@@ -3,6 +3,7 @@
 //! Every block carries the number of the song it belongs to, so "what is playing now" is what the
 //! speakers are doing, not what the decoder is doing. A jump bumps `epoch`, and blocks from before it are dropped.
 
+use crate::opus::{self, Opus};
 use crate::resample::{Frame, Resampler};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
@@ -12,6 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
@@ -54,6 +56,15 @@ pub struct Shared {
     uid: AtomicU64,
     at_ms: AtomicU64,
     tap: Mutex<VecDeque<f32>>,
+    /// The player's own sounds that are still ringing.
+    clicks: Mutex<Vec<Click>>,
+}
+
+/// A short sound played over the music: where it has got to, and how loud it is.
+struct Click {
+    frames: Vec<Frame>,
+    at: usize,
+    loud: f32,
 }
 
 pub struct Engine {
@@ -71,6 +82,7 @@ impl Engine {
             uid: AtomicU64::new(0),
             at_ms: AtomicU64::new(0),
             tap: Mutex::new(VecDeque::from(vec![0.0; TAP])),
+            clicks: Mutex::default(),
         });
         let (cmd, cmds) = mpsc::channel();
         let (blocks, audio) = mpsc::sync_channel(BLOCKS_AHEAD);
@@ -99,6 +111,23 @@ impl Engine {
     /// 0 to 1 as the knob shows it. Ears hear loudness on a curve, so the knob is cubed.
     pub fn set_volume(&self, v: f32) {
         self.shared.volume.store(v.clamp(0.0, 1.0).powi(3).to_bits(), Relaxed);
+    }
+    /// Plays a recording over whatever is on, `loud` against the music. It keeps in step with the volume, and muting mutes it too.
+    pub fn click(&self, frames: &[Frame], from: u32, loud: f32) {
+        let (rate, loud) = (self.shared.rate.load(Relaxed), loud * f32::from_bits(self.shared.volume.load(Relaxed)));
+        if rate == 0 || loud <= 0.0 {
+            return;
+        }
+        let mut made = vec![];
+        let mut r = Resampler::new(from, rate);
+        r.process(frames, &mut made);
+        r.flush(&mut made);
+        if let Ok(mut c) = self.shared.clicks.lock() {
+            // however fast the keys are hit
+            if c.len() < 8 {
+                c.push(Click { frames: made, at: 0, loud });
+            }
+        }
     }
     /// The song in the speakers right now (0: none) and how many seconds in.
     pub fn now(&self) -> (u64, f64) {
@@ -141,6 +170,7 @@ impl Speaker {
         let step = 100.0 / s.rate.load(Relaxed).max(1) as f32;
         let epoch = s.epoch.load(Relaxed);
         let mut tap = s.tap.try_lock().ok();
+        let mut clicks = s.clicks.try_lock().ok().filter(|c| !c.is_empty());
         for frame in out.chunks_exact_mut(channels) {
             self.gain += (target - self.gain).clamp(-step, step);
             let mut f = [0.0; 2];
@@ -151,14 +181,24 @@ impl Speaker {
                 t.pop_front();
                 t.push_back((f[0] + f[1]) * 0.5);
             }
+            f = f.map(|v| v * self.gain);
+            for c in clicks.iter_mut().flat_map(|c| c.iter_mut()) {
+                if let Some(n) = c.frames.get(c.at) {
+                    f = [f[0] + n[0] * c.loud, f[1] + n[1] * c.loud];
+                    c.at += 1;
+                }
+            }
             for (i, o) in frame.iter_mut().enumerate() {
                 let v = match (channels, i) {
                     (1, _) => (f[0] + f[1]) * 0.5,
                     (_, 0 | 1) => f[i],
                     _ => 0.0,
                 };
-                *o = T::from_sample(v * self.gain);
+                *o = T::from_sample(v);
             }
+        }
+        if let Some(c) = &mut clicks {
+            c.retain(|c| c.at < c.frames.len());
         }
         if let Some((b, i)) = &self.now {
             if b.epoch == s.epoch.load(Relaxed) {
@@ -352,13 +392,19 @@ fn run(mut uid: u64, mut at: f64, rate: u32, source: &dyn Source, send: &mut dyn
     send(0, 0.0, vec![]);
 }
 
+enum Decoder {
+    Opus(Opus),
+    Other(Box<dyn AudioDecoder>),
+}
+
 /// One open file.
 pub struct Song {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn AudioDecoder>,
+    decoder: Decoder,
     track: u32,
     base: Option<TimeBase>,
-    skip_to: f64,
+    /// Drop everything before this moment.
+    skip_to: Option<f64>,
     samples: Vec<f32>,
 }
 
@@ -376,15 +422,19 @@ impl Song {
         let track = format.default_track(TrackType::Audio).ok_or("there's no sound in it")?;
         let (id, base) = (track.id, track.time_base);
         let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("unknown kind of sound")?;
-        let decoder = symphonia::default::get_codecs()
-            .make_audio_decoder(params, &AudioDecoderOptions::default())
-            .map_err(|e| e.to_string())?;
-        if at > 0.0 {
-            if let Some(time) = Time::try_from_secs_f64(at) {
+        let (decoder, run_up) = if params.codec == CODEC_ID_OPUS {
+            (Decoder::Opus(Opus::new(params.extra_data.as_deref().unwrap_or_default())?), opus::RUN_UP)
+        } else {
+            let made = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default());
+            (Decoder::Other(made.map_err(|e| e.to_string())?), 0.0)
+        };
+        if at > run_up {
+            if let Some(time) = Time::try_from_secs_f64(at - run_up) {
                 format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(id) }).map_err(|e| e.to_string())?;
             }
         }
-        Ok(Self { format, decoder, track: id, base, skip_to: at, samples: vec![] })
+        let skip_to = (at > 0.0 || matches!(decoder, Decoder::Opus(_))).then_some(at);
+        Ok(Self { format, decoder, track: id, base, skip_to, samples: vec![] })
     }
 
     /// The next stretch of sound and its sample rate, or None at the end. Damaged stretches are skipped.
@@ -398,24 +448,40 @@ impl Song {
             if packet.track_id != self.track {
                 continue;
             }
-            let buf = match self.decoder.decode(&packet) {
-                Ok(b) => b,
-                Err(Error::DecodeError(_) | Error::IoError(_)) => continue,
-                Err(_) => return None,
+            let rate = match &mut self.decoder {
+                Decoder::Opus(o) => {
+                    o.decode(&packet, out, stereo);
+                    if out.is_empty() {
+                        continue;
+                    }
+                    opus::RATE
+                }
+                Decoder::Other(d) => {
+                    let buf = match d.decode(&packet) {
+                        Ok(b) => b,
+                        Err(Error::DecodeError(_) | Error::IoError(_)) => continue,
+                        Err(_) => return None,
+                    };
+                    let channels = buf.spec().channels().count().max(1);
+                    buf.copy_to_vec_interleaved(&mut self.samples);
+                    out.extend(self.samples.chunks_exact(channels).map(stereo));
+                    buf.spec().rate()
+                }
             };
-            let (rate, channels) = (buf.spec().rate(), buf.spec().channels().count().max(1));
-            buf.copy_to_vec_interleaved(&mut self.samples);
-            out.extend(self.samples.chunks_exact(channels).map(stereo));
-            if self.skip_to > 0.0 {
+            if let Some(at) = self.skip_to {
                 // a seek lands on the packet before the asked-for moment: drop the part before it
-                let starts = self.base.and_then(|b| b.calc_time(packet.pts)).map_or(self.skip_to, |t| t.as_secs_f64());
-                let early = ((self.skip_to - starts).max(0.0) * rate as f64) as usize;
+                let starts = self.base.and_then(|b| b.calc_time(packet.pts)).map_or(at, |t| t.as_secs_f64());
+                let (lead, marked) = match &self.decoder {
+                    Decoder::Opus(o) => (o.lead, packet.trim_start.get() as usize),
+                    Decoder::Other(_) => (0.0, 0),
+                };
+                let early = (((at + lead - starts).max(0.0) * rate as f64).round() as usize).max(marked);
                 if early >= out.len() {
                     out.clear();
                     continue;
                 }
                 out.drain(..early);
-                self.skip_to = 0.0;
+                self.skip_to = None;
             }
             return Some(rate);
         }
@@ -568,6 +634,32 @@ mod tests {
         }
     }
 
+    /// A click is heard with nothing playing, as loud as it was asked to be, and then it's over.
+    #[test]
+    fn clicks_over_silence() {
+        let s = Shared {
+            epoch: AtomicU32::new(0),
+            rate: AtomicU32::new(44100),
+            volume: AtomicU32::new(0.5f32.to_bits()),
+            paused: AtomicBool::new(true),
+            uid: AtomicU64::new(0),
+            at_ms: AtomicU64::new(0),
+            tap: Mutex::new(VecDeque::from(vec![0.0; TAP])),
+            clicks: Mutex::default(),
+        };
+        let engine = Engine { shared: Arc::new(s), cmd: mpsc::channel().0 };
+        engine.click(&[[0.8; 2]; 100], 44100, 0.25);
+        let (_keep, audio) = mpsc::sync_channel(1);
+        let mut speaker = Speaker { audio, now: None, gain: 0.0 };
+        let mut out = [9f32; 300];
+        speaker.fill(&mut out, 2, &engine.shared);
+        assert!(out[..200].iter().all(|v| (v - 0.1).abs() < 1e-6) && out[200..].iter().all(|v| *v == 0.0), "{out:?}");
+        assert!(engine.shared.clicks.lock().unwrap().is_empty());
+        engine.set_volume(0.0);
+        engine.click(&[[0.8; 2]; 100], 44100, 0.25);
+        assert!(engine.shared.clicks.lock().unwrap().is_empty(), "muted is muted");
+    }
+
     #[test]
     fn a_tone_lights_its_own_ridge() {
         let tap: Vec<f32> = (0..TAP).map(|i| (i as f32 * 1000.0 * std::f32::consts::TAU / 48000.0).sin() * 0.5).collect();
@@ -576,6 +668,55 @@ mod tests {
         // 1 kHz on a log scale from 40 Hz to 14 kHz
         assert_eq!(top, ((1000.0f32 / 40.0).ln() / (14000.0f32 / 40.0).ln() * BANDS as f32) as usize);
         assert!(b[top] > 0.7 && b[2] < 0.2, "{b:?}");
+    }
+
+    fn all(song: &mut Song) -> Vec<Frame> {
+        let (mut all, mut buf) = (vec![], vec![]);
+        while song.read(&mut buf).is_some() {
+            all.extend(&buf);
+        }
+        all
+    }
+
+    /// The same tone in Opus: right from the first sample, the right length, and right after a seek.
+    #[test]
+    fn opus_starts_and_seeks_on_time() {
+        for at in [0.0, 0.05, 0.75] {
+            let from = (at * 48000.0) as usize;
+            let got = all(&mut Song::open(Path::new("tests/tone.opus"), at).unwrap());
+            assert!(got.len().abs_diff(72000 - from) <= 1, "{} frames from {at}", got.len());
+            let loud = got.iter().map(|f| f[0].abs()).fold(0.0, f32::max) as f64;
+            for (i, f) in got.iter().enumerate().take(got.len() - 2000).skip(if at == 0.0 { 1000 } else { 0 }) {
+                let v = ((from + i) as f64 * 441.7 * std::f64::consts::TAU / 48000.0).sin() * loud;
+                assert!((f[0] as f64 - v).abs() < 0.06, "from {at}, frame {i}: {} not {v}", f[0]);
+            }
+        }
+    }
+
+    /// Damaged packets may sound wrong, but they mustn't bring anything down.
+    #[test]
+    fn damaged_opus_is_survived() {
+        use symphonia::core::packet::PacketBuilder;
+        let mut dice = 1u32;
+        let mut roll = |n: usize| {
+            dice = dice.wrapping_mul(1664525).wrapping_add(1013904223);
+            (dice >> 8) as usize % n
+        };
+        for head in [&b"OpusHead\x01\x02\0\0\0\0\0\0\0\0\0"[..], b"OpusHead\x01\x06\0\0\0\0\0\0\0\0\x01\x04\x02\0\x04\x01\x02\x03\x05"] {
+            let mut opus = Opus::new(head).unwrap();
+            let mut heard = 0;
+            for _ in 0..4000 {
+                let data: Vec<u8> = (0..roll(400)).map(|_| roll(256) as u8).collect();
+                let packet = PacketBuilder::new().track_id(0).pts(0i64.into()).dur(0u64.into()).data(data).build();
+                let mut out = vec![];
+                opus.decode(&packet, &mut out, stereo);
+                heard += out.len();
+            }
+            assert!(heard > 0, "none of it reached the decoder");
+        }
+        for head in [&b""[..], b"OpusHead", b"OpusHead\x01\x00\0\0\0\0\0\0\0\0\0", b"OpusHead\x01\x06\0\0\0\0\0\0\0\0\x01\x04\x02\0\x01", b"OpusHead\x01\x02\0\0\0\0\0\0\0\0\x01\x00\x09\x05\x06"] {
+            assert!(Opus::new(head).is_err(), "{head:?}");
+        }
     }
 
     /// Set HOMESCAR_TEST_MUSIC to a folder to check that every song in it decodes to its stated length.

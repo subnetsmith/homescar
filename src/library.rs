@@ -43,11 +43,19 @@ pub struct Folder {
 const COLUMNS: &str = "id, title, artist, album, album_artist, no, disc, year, secs, kind, path";
 
 pub fn is_music(p: &Path) -> bool {
-    const KINDS: [&str; 9] = ["flac", "mp3", "m4a", "aac", "ogg", "oga", "wav", "aif", "aiff"];
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| KINDS.contains(&e.to_lowercase().as_str()))
+    is_one_of(p, &["flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff"]) || is_video(p)
 }
 
-fn oops(e: impl std::fmt::Display) -> String {
+/// These play as sound; the television shows the picture.
+fn is_video(p: &Path) -> bool {
+    is_one_of(p, &["mp4", "m4v"])
+}
+
+fn is_one_of(p: &Path, kinds: &[&str]) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| kinds.contains(&e.to_lowercase().as_str()))
+}
+
+pub fn oops(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -64,13 +72,14 @@ impl Library {
                  title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, album_artist TEXT NOT NULL,
                  no INTEGER NOT NULL, disc INTEGER NOT NULL, year INTEGER NOT NULL, secs REAL NOT NULL,
                  kind TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT (unixepoch()));
+             CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, songs TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS saved (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .map_err(oops)?;
         Ok(Self(Mutex::new(db)))
     }
 
-    fn db(&self) -> MutexGuard<'_, Connection> {
+    pub fn db(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -98,6 +107,11 @@ impl Library {
 
     pub fn path(&self, id: i64) -> Option<PathBuf> {
         self.db().query_row("SELECT path FROM tracks WHERE id = ?1", [id], |r| r.get::<_, String>(0)).ok().map(PathBuf::from)
+    }
+
+    /// The file of a video in the library, and of nothing else.
+    pub fn film(&self, id: i64) -> Option<PathBuf> {
+        self.path(id).filter(|p| is_video(p))
     }
 
     pub fn folders(&self) -> Res<Vec<Folder>> {
@@ -156,6 +170,8 @@ impl Library {
                 Some((id, m, s)) if (m, s) == (mtime, size) => {
                     self.db().execute("UPDATE tracks SET missing = 0 WHERE id = ?1 AND missing = 1", [id]).map_err(oops)?;
                 }
+                // a video may be silent, or have a kind of sound that can't be played
+                _ if is_video(entry.path()) && crate::engine::Song::open(entry.path(), 0.0).is_err() => {}
                 _ => {
                     let t = read_tags(entry.path());
                     self.db()

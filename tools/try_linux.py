@@ -77,13 +77,17 @@ def keys(title, *names):
 
 def loudest(secs, do=None):
     """The loudest sample the pretend sound card got while `do` was done."""
-    tape = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", "--format=s16le", "--latency-msec=50"], stdout=subprocess.PIPE)
+    reel = out / "tape.raw"
+    with open(reel, "wb") as f:  # a pipe would fill up and stop it
+        tape = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", "--format=s16le", "--latency-msec=50"], stdout=f)
     time.sleep(1)
     if do:
         do()
     time.sleep(secs)
     tape.terminate()
-    got = tape.communicate()[0]
+    tape.wait()
+    got = reel.read_bytes()
+    reel.unlink()
     return max(map(abs, struct.unpack(f"<{len(got) // 2}h", got[: len(got) // 2 * 2])), default=0)
 
 
@@ -243,8 +247,8 @@ try:
         db.execute("UPDATE saved SET value = ? WHERE key = 'app'", (json.dumps(saved() | {"volume": 0.8}),))
     homescar = start()
     quiet = loudest(1)
-    heard = loudest(4, lambda: click(SHELL, 214, 48, times=2))
-    check("its keys make a sound", quiet < 20 and heard > 300, (quiet, heard))
+    heard = [loudest(1, lambda: click(SHELL, 214, 48, times=2)) for _ in range(3)]
+    check("its keys make a sound", quiet < 20 and min(heard) > 300, (quiet, heard))
     click(SHELL, 246, 61)
     click(GLASS, 141, 260)  # Old TV
     time.sleep(3)

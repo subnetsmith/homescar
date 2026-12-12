@@ -128,8 +128,9 @@ const VIEWS = {
       go({ name: "playlists", playlist: opened[0] });
       note(opened[1]);
     };
-    const head = el("div", { className: "keys", style: "padding:10px 9px 8px" }, keyed("Open an .m3u file...", open, !lists.length),
-      el("span", { className: "dim", textContent: lists.length ? plural(lists.length, "playlist") : "Or make one here: every song, album and queue has a button for it." }));
+    const head = el("div", { className: "keys", style: "padding:10px 9px 8px" }, keyed("Open a playlist file...", open, !lists.length),
+      el("span", { className: "dim", textContent: lists.length ? plural(lists.length, "playlist")
+        : "An .m3u from another player, or a Spotify playlist saved as a .csv with Exportify. Or make one here: every song, album and queue has a button for it." }));
     const into = (i) => go({ name: "playlists", playlist: shown[i].id });
     rows = list(well, {
       above: head,

@@ -58,6 +58,10 @@ Select songs or an album in the library and choose *Add to a playlist*, or keep 
 library's Playlists tab, where you can drag songs into order. Drop an `.m3u` or `.m3u8` file on Homescar to bring a
 playlist in from another player.
 
+**Spotify playlists:** save one as a `.csv` with [Exportify](https://exportify.net), then drop it on Homescar or use
+*Open a playlist file...*. Homescar finds the songs you already have by their title and artist, and lists the rest by
+name. When you add one of those later, it fills its place by itself. Homescar doesn't download anything.
+
 ## The overlay
 
 Press O for a small player that stays over your other windows. Drag it where you like; its buttons come out when

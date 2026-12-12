@@ -511,10 +511,10 @@ fn playlist_delete(app: AppHandle, me: Me, id: i64) -> Res<()> {
     told(&app, me.hub.library.playlist_delete(id))
 }
 
-/// Picks an .m3u file and takes it in. None: you changed your mind.
+/// Picks an .m3u, or a Spotify list as a .csv, and takes it in. None: you changed your mind.
 #[tauri::command(async)]
 fn playlist_open(app: AppHandle, window: WebviewWindow, me: Me) -> Res<Option<(i64, String)>> {
-    let picked = app.dialog().file().set_parent(&window).set_title("Open a playlist").add_filter("Playlists", &["m3u", "m3u8"]).blocking_pick_file();
+    let picked = app.dialog().file().set_parent(&window).set_title("Open a playlist").add_filter("Playlists", &["m3u", "m3u8", "csv"]).blocking_pick_file();
     let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
     told(&app, me.hub.library.playlist_open(&path)).map(Some)
 }
@@ -569,7 +569,7 @@ fn add_folder(app: AppHandle, window: WebviewWindow, me: Me, music: bool) -> Res
 /// Folders dropped on any piece join the library, and playlists join the others.
 fn dropped(app: &AppHandle, me: &Arc<App>, paths: &[PathBuf]) {
     let folders: Vec<_> = paths.iter().filter(|p| p.is_dir()).collect();
-    let lists: Vec<_> = paths.iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("m3u8"))).collect();
+    let lists: Vec<_> = paths.iter().filter(|p| p.extension().is_some_and(|e| ["m3u", "m3u8", "csv"].iter().any(|x| e.eq_ignore_ascii_case(x)))).collect();
     if folders.is_empty() && lists.is_empty() {
         *lock(&me.hub.trouble) = Some("drop a folder or a playlist, not a song".into());
     }

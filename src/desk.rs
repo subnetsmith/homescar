@@ -362,6 +362,11 @@ impl Desk {
     }
 
     pub fn drag_start(&self, w: &WebviewWindow) {
+        // Wayland won't let a program place its own window, so there the desktop does the moving and `moved` follows it
+        if desktop_moves() {
+            let _ = w.start_dragging();
+            return;
+        }
         if let (Ok(c), Ok(p)) = (w.cursor_position(), w.outer_position()) {
             *lock(&self.drag) = Some(Drag { label: w.label().into(), grab: (c.x - p.x as f64, c.y - p.y as f64) });
         }
@@ -386,6 +391,34 @@ impl Desk {
     pub fn drag_end(&self) {
         *lock(&self.drag) = None;
     }
+
+    /// Where the desktop moved a window to. Returns whether that was news.
+    pub fn moved(&self, w: &WebviewWindow, to: Spot) -> bool {
+        let app = w.app_handle();
+        let Some(shell) = app.get_webview_window(SHELL).filter(|_| desktop_moves()) else { return false };
+        let fit = self.fit(&shell);
+        let mut places = lock(&self.places);
+        if w.label() == SHELL {
+            if places.shell == Some(to) {
+                return false; // where we put it ourselves
+            }
+            *lock(&self.home) = None;
+        }
+        places.put(w.label(), to, fit);
+        let spots: Vec<_> = places.spots(fit).into_iter().map(|(l, s)| (l.to_owned(), s)).collect();
+        drop(places); // moving a panel tells us so at once, on this same thread
+        // the docked panels follow the shell; nothing moves the window the desktop is moving
+        for (label, (x, y)) in spots.into_iter().filter(|s| w.label() == SHELL && s.0 != SHELL) {
+            if let Some(p) = app.get_webview_window(&label) {
+                let _ = p.set_position(PhysicalPosition::new(x, y));
+            }
+        }
+        true
+    }
+}
+
+fn desktop_moves() -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
 /// The smallest shift that brings every span inside lo..hi (the left or top edge wins if they can't all fit).

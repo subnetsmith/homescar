@@ -810,6 +810,14 @@ fn main() {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = e {
                 dropped(w.app_handle(), &w.state::<Arc<App>>(), paths);
             }
+            if let tauri::WindowEvent::Moved(at) = e {
+                let me = w.state::<Arc<App>>();
+                if let Some(w) = w.app_handle().get_webview_window(w.label()) {
+                    if me.desk.moved(&w, (at.x, at.y)) {
+                        me.dirty.store(true, Relaxed);
+                    }
+                }
+            }
             // closing a panel from outside (Alt+F4) puts it away; closing the shell closes everything
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
                 if w.label() == desk::SHELL {

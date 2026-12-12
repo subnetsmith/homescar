@@ -8,9 +8,9 @@ export const el = (tag, props = {}, ...kids) => {
 
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-// the letter shows until the picture arrives, and stays if there isn't one
-export function sleeve(id, text) {
-  const box = el("div", { className: "sleeve" }, [...(text || "?")][0]);
+// a plain card sleeve with the names typed on it, until the picture arrives, or for good if there isn't one
+export function sleeve(id, text, by) {
+  const box = el("div", { className: "sleeve" }, el("div", { className: "label" }, el("div", { textContent: text || "" }), el("div", { textContent: by || "" })));
   if (id !== undefined) {
     const img = el("img", { loading: "lazy", alt: "", src: window.__TAURI__.core.convertFileSrc(String(id), "cover"), onerror: () => img.remove() });
     box.append(img);

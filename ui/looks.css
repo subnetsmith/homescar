@@ -17,7 +17,7 @@ html[data-look] .bar .key { color: inherit; background: none; box-shadow: none; 
 html[data-look] .bar .key.round { padding: 0; }
 html[data-look] .bar .key:hover { filter: none; box-shadow: inset 0 -1px 0 currentColor; }
 html[data-look] .bar .key.on { color: inherit; background: none; box-shadow: inset 0 -2px 0 currentColor; }
-html[data-look] .sleeve { background: color-mix(in srgb, var(--screen), var(--bone) 12%); color: var(--dim); box-shadow: none; }
+html[data-look] .sleeve { box-shadow: none; }
 html[data-look] input:is([type="search"], [type="text"]) { box-shadow: inset 0 0 0 1px rgba(var(--tint), .25); }
 html[data-look] .well { left: 10px; right: 10px; top: 46px; bottom: 10px; height: auto; }
 
@@ -342,7 +342,7 @@ html[data-look="tv"].shell #piece { color: #cfcabd; --osd: "Cascadia Mono", Cons
   &.film :is(.title, .artist, .time, .p2, .seek:not(.loud)) { transition: opacity .25s; }
   &.film:not(.off, :hover, :focus-within) :is(.title, .artist, .time, .p2, .seek:not(.loud)) { opacity: 0; transition: opacity .6s 3.5s; }
   .cover { display: block; overflow: hidden; background: #050607; }
-  .cover .sleeve { height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; font-size: 90px; filter: brightness(calc(.62 + var(--beat) * .3)) contrast(1.1) saturate(1.25); }
+  .cover .sleeve { height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; filter: brightness(calc(.62 + var(--beat) * .3)) contrast(1.1) saturate(1.25); }
   &.off .cover .sleeve { filter: brightness(.35) saturate(.5); }
   .p1 { display: block; z-index: 2; box-shadow: inset 0 0 18px 4px #000;
     background: radial-gradient(70% 40% at 28% 8%, rgba(255, 255, 255, .22), transparent), repeating-linear-gradient(transparent 0 1px, rgba(0, 0, 0, .28) 1px 2px), radial-gradient(90% 90% at 50% 45%, transparent 55%, rgba(0, 0, 0, .75)); }
@@ -629,7 +629,7 @@ html[data-look="manga"] .head h1 { font: italic 24px/1.1 var(--shout); }
 html[data-look="manga"].shell #piece { color: var(--ink); overflow: hidden;
   &::before { background: repeating-conic-gradient(from 1deg at 27% 46%, rgba(18, 10, 28, .8) 0 .5deg, transparent .8deg 4.1deg, rgba(18, 10, 28, .55) 4.3deg 4.6deg, transparent 5deg 7.3deg), radial-gradient(circle at 27% 46%, #fff 12%, var(--light) 36%, transparent 37%), var(--dots), linear-gradient(120deg, color-mix(in srgb, var(--shell), white 15%), color-mix(in srgb, var(--shell), #ff3fa0 35%)); }
   .cover { display: block; --x: 94; --y: 108; --w: 132; --h: 136; clip-path: polygon(10% 0, 100% 5%, 90% 100%, 0 94%); background: var(--ink); padding: 4px 5px; }
-  .cover .sleeve { clip-path: polygon(10% 0, 100% 5%, 90% 100%, 0 94%); border-radius: 0; aspect-ratio: auto; font-size: 60px; filter: contrast(1.35) saturate(1.45); }
+  .cover .sleeve { clip-path: polygon(10% 0, 100% 5%, 90% 100%, 0 94%); border-radius: 0; aspect-ratio: auto; filter: contrast(1.35) saturate(1.45); }
   .title { --x: 248; --y: 68; --w: 186; --h: 36; font: italic 27px/36px var(--shout); color: var(--light); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; rotate: -3deg; padding-left: 4px; text-transform: uppercase; transform: scale(calc(1 + var(--beat) * .05)); }
   .artist { --x: 251; --y: 95; --h: 16; width: max-content; max-width: 180px; padding: 0 7px; font: 700 10.5px/16px "Comic Sans MS", "Comic Neue", "Noto Sans", sans-serif; background: #fff; box-shadow: 0 0 0 2px var(--ink); rotate: -3deg; }
   .artist:empty { display: none; }

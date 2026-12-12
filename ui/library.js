@@ -74,7 +74,7 @@ const VIEWS = {
     if (view.artist !== undefined) shown = albums.filter((a) => a.artists.has(view.artist));
     const grid = el("div", { className: "albums" }, ...shown.map((a) => {
       const b = el("button", { className: "album", title: `${a.name || "No album"}\n${a.artist}`, onclick: () => go({ name: "albums", album: a.key, back: view }) },
-        sleeve(a.songs[0].id, a.name), el("div", { className: "name", textContent: a.name || "No album" }), el("div", { className: "dim", textContent: a.artist }));
+        sleeve(a.songs[0].id, a.name, a.artist), el("div", { className: "name", textContent: a.name || "No album" }), el("div", { className: "dim", textContent: a.artist }));
       b.classList.toggle("now", a.songs.some((t) => t.id === now?.track?.id));
       return b;
     }));
@@ -87,7 +87,7 @@ const VIEWS = {
   album() {
     const a = albums.find((a) => a.key === view.album);
     if (!a) return go({ name: "albums" });
-    const head = el("div", { className: "head" }, sleeve(a.songs[0].id, a.name), el("div", { style: "min-width:0" },
+    const head = el("div", { className: "head" }, sleeve(a.songs[0].id, a.name, a.artist), el("div", { style: "min-width:0" },
       el("h1", { textContent: a.name || "No album" }),
       el("div", { className: "dim", textContent: [a.artist, a.songs[0].year || "", plural(a.songs.length, "song"), mins(a.songs)].filter(Boolean).join(", ") }),
       el("div", { className: "keys" }, keyed("Play", () => playFrom(a.songs, 0), true), keyed("Shuffle", () => shuffled(a.songs)), keyed("Add to the queue", () => add(a.songs)), keyed("Add to a playlist", () => keep(a.songs)), keyed("Back", () => go(view.back ?? { name: "albums" })))));

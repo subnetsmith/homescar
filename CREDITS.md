@@ -25,6 +25,24 @@ Squid ink is *Cymbula granatina*, [RMNH.MOL.137417](https://medialib.naturalis.n
 [Fabric Leather 02](https://polyhaven.com/a/fabric_leather_02) (Rob Tuytel), [Polar Fleece](https://polyhaven.com/a/polar_fleece) (colormass, Rico Cilliers) and
 [Hilly Terrain 01](https://polyhaven.com/a/hilly_terrain_01) (Sergej Majboroda).
 
+**A song with no cover** gets a plain card sleeve: ambientCG's [Paper 002](https://ambientcg.com/view?id=Paper002), with the creases of
+[Paper 003](https://ambientcg.com/view?id=Paper003) (CC0).
+
+**The made-up albums** in the README's pictures use photographs from [Wikimedia Commons](https://commons.wikimedia.org):
+
+| Album | Photograph | By | Licence |
+|---|---|---|---|
+| Kitchen Tape | [Tea Kettle-saam 1916.6.15](https://commons.wikimedia.org/wiki/File:Tea_Kettle-saam_1916.6.15.jpg) | Smithsonian American Art Museum | CC0 |
+| Small Hours Radio | [A wet Angel Place, Sydney, 1930s - Sam Hood (3293630577)](https://commons.wikimedia.org/wiki/File:A_wet_Angel_Place,_Sydney,_1930s_-_Sam_Hood_(3293630577).jpg) | Sam Hood | Public domain |
+| Neap | [Different types of local boats.](https://commons.wikimedia.org/wiki/File:Different_types_of_local_boats..JPG) | Rudolph A. Furtado | CC0 |
+| Deep End | [Red water swimming pool (Unsplash)](https://commons.wikimedia.org/wiki/File:Red_water_swimming_pool_(Unsplash).jpg) | Caroline Bertolini | CC0 |
+| Nine Brass Planets | [Orrery, Blythe House, London IMG 6165 edit](https://commons.wikimedia.org/wiki/File:Orrery,_Blythe_House,_London_IMG_6165_edit.jpg) | Christoph Braun | CC0 |
+| Ordinary Weather | [StateLibQld 1 107360 People crossing George Street in the rain, Brisbane, 1952](https://commons.wikimedia.org/wiki/File:StateLibQld_1_107360_People_crossing_George_Street_in_the_rain,_Brisbane,_1952.jpg) | State Library of Queensland | Public domain |
+| Harbour Lights Out | [Saint Nicolas Fort Rhodes Harbour night](https://commons.wikimedia.org/wiki/File:Saint_Nicolas_Fort_Rhodes_Harbour_night.jpg) | Jebulon | CC0 |
+| Holdfasts | [Giant kelp (Macrocystis pyrifera) holdfast](https://commons.wikimedia.org/wiki/File:Giant_kelp_(Macrocystis_pyrifera)_holdfast.jpg) | Claire Fackler, NOAA | Public domain |
+| Songs for a Bandstand | [Timaru Botanic Gardens - Band Rotunda - 2 - 2019-07-28](https://commons.wikimedia.org/wiki/File:Timaru_Botanic_Gardens_-_Band_Rotunda_-_2_-_2019-07-28.jpg) | David Nind | CC0 |
+| No Vacancies | [Room at the Inn (Unsplash)](https://commons.wikimedia.org/wiki/File:Room_at_the_Inn_(Unsplash).jpg) | Eric Michael | CC0 |
+
 ## Sounds
 
 Cut from recordings on [Wikimedia Commons](https://commons.wikimedia.org):

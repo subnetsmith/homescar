@@ -42,7 +42,7 @@ export function player() {
       const t = now.track;
       if (t?.id !== shown) {
         shown = t?.id;
-        cover.replaceChildren(sleeve(t?.id, t?.album || t?.title || "~"));
+        cover.replaceChildren(sleeve(t?.id, t?.album || t?.title, t?.artist));
         title.title = t?.title ?? "";
         artist.textContent = t?.artist ?? "";
       }

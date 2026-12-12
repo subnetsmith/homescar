@@ -613,58 +613,70 @@ html[data-look="craft"].shell #piece { color: #4a2f1c;
 }
 @keyframes blink { 0%, 94%, 100% { translate: 0 -104%; } 97% { translate: 0 60%; } }
 
-/* bizarre: a panel out of a comic that takes itself very seriously */
-html[data-look="manga"] { --wide: 350; --tall: 240; --ink: #120a1c; --key: #fff; --key-ink: var(--ink); --key-shade: 0 0 0 2px var(--ink), 3px 3px 0 var(--ink); --dots: radial-gradient(circle, rgba(18, 10, 28, .3) 1.3px, transparent 1.6px) 0 0 / 6px 6px;
-  --shout: Impact, "Haettenschweiler", "Anton", "Oswald", "League Gothic", sans-serif; --hot: var(--shell); }
-html[data-look="manga"].library { --hot: var(--rock); }
-html[data-look="manga"].queue { --hot: var(--purse); }
-html[data-look="manga"].settings { --hot: var(--glass); }
-html[data-look="manga"] #piece::before { border: 3px solid var(--ink); background: var(--dots), linear-gradient(135deg, color-mix(in srgb, var(--hot), white 25%), var(--hot) 60%, color-mix(in srgb, var(--hot), black 30%)); }
-html[data-look="manga"] .well { box-shadow: 0 0 0 3px var(--ink), 5px 5px 0 var(--ink); left: 26px; right: 28px; bottom: 28px; }
-html[data-look="manga"] .bar { color: #fff; font: italic 14px/1 var(--shout); letter-spacing: .03em; text-shadow: 2px 2px 0 var(--ink); gap: 7px; }
-html[data-look="manga"] .bar .key { font: italic 13px/1 var(--shout); letter-spacing: .03em; text-shadow: none; transform: skewX(-9deg); color: var(--ink); background: #fff; box-shadow: var(--key-shade); }
-html[data-look="manga"] .bar .key:is(.on, :hover) { color: var(--ink); background: var(--light); box-shadow: var(--key-shade); }
+/* bizarre: a page out of a weekly manga magazine: newsprint (a photo), black ink, and red for what matters.
+   The focus lines and dot tone are printed into art/manga.webp; the fonts are in fonts/, with their licences */
+@font-face { font-family: "Bangers"; src: url(fonts/Bangers-Regular.woff2) format("woff2"); }
+@font-face { font-family: "Comic Neue"; src: url(fonts/ComicNeue-Regular.woff2) format("woff2"); }
+@font-face { font-family: "Comic Neue"; font-weight: 700; src: url(fonts/ComicNeue-Bold.woff2) format("woff2"); }
+@font-face { font-family: "Menace"; src: url(fonts/ReggaeOne-menace.woff2) format("woff2"); }
+html[data-look="manga"] { --wide: 350; --tall: 240; --ink: #17120f; --paper: #fbf6ea; --newsprint: url(art/manga-paper.webp) 0 0 / 256px;
+  --key: var(--paper); --key-ink: var(--ink); --key-shade: 0 0 0 2px var(--ink); --key-on: var(--ink);
+  --shout: "Bangers", Impact, sans-serif; font-family: "Comic Neue", "Comic Sans MS", sans-serif; font-weight: 700; color: var(--ink); }
+html[data-look="manga"] #piece::before { border: 3px solid var(--ink); background: var(--newsprint); }
+html[data-look="manga"] .well { box-shadow: 0 0 0 2px var(--ink); left: 22px; right: 22px; bottom: 22px; }
+html[data-look="manga"] .bar { color: var(--ink); font: 16px/1 var(--shout); letter-spacing: .04em; text-shadow: none; gap: 6px; }
+html[data-look="manga"] .bar .key { font: 14px/1 var(--shout); letter-spacing: .04em; text-shadow: none; color: var(--ink); background: var(--paper); box-shadow: var(--key-shade); }
+html[data-look="manga"] .bar .key:hover { color: var(--ink); background: var(--paper); box-shadow: 0 0 0 2px var(--ink), inset 0 -3px 0 var(--light); }
+html[data-look="manga"] .bar .key.on { color: var(--paper); background: var(--ink); box-shadow: var(--key-shade); }
+html[data-look="manga"] .key.on { color: var(--paper); }
 html[data-look="manga"].overlay #piece { padding: 9px 14px 13px; }
-html[data-look="manga"] .head h1 { font: italic 24px/1.1 var(--shout); }
+html[data-look="manga"] .head h1 { font: 26px/1.1 var(--shout); letter-spacing: .03em; }
+html[data-look="manga"] .sleeve { background: var(--newsprint); isolation: isolate; }
+/* a photo on a manga page is printed in the same ink as everything else */
+html[data-look="manga"] .sleeve img { filter: grayscale(1) contrast(1.25); mix-blend-mode: multiply; }
+html[data-look="manga"] .sleeve:has(img) .label { visibility: hidden; }
 html[data-look="manga"].shell #piece { color: var(--ink); overflow: hidden;
-  &::before { background: repeating-conic-gradient(from 1deg at 27% 46%, rgba(18, 10, 28, .8) 0 .5deg, transparent .8deg 4.1deg, rgba(18, 10, 28, .55) 4.3deg 4.6deg, transparent 5deg 7.3deg), radial-gradient(circle at 27% 46%, #fff 12%, var(--light) 36%, transparent 37%), var(--dots), linear-gradient(120deg, color-mix(in srgb, var(--shell), white 15%), color-mix(in srgb, var(--shell), #ff3fa0 35%)); }
+  &::before { background: url(art/manga.webp) 0 0 / 100% 100%; }
   .cover { display: block; --x: 94; --y: 108; --w: 132; --h: 136; clip-path: polygon(10% 0, 100% 5%, 90% 100%, 0 94%); background: var(--ink); padding: 4px 5px; }
-  .cover .sleeve { clip-path: polygon(10% 0, 100% 5%, 90% 100%, 0 94%); border-radius: 0; aspect-ratio: auto; filter: contrast(1.35) saturate(1.45); }
-  .title { --x: 248; --y: 68; --w: 186; --h: 36; font: italic 27px/36px var(--shout); color: var(--light); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; rotate: -3deg; padding-left: 4px; text-transform: uppercase; transform: scale(calc(1 + var(--beat) * .05)); }
-  .artist { --x: 251; --y: 95; --h: 16; width: max-content; max-width: 180px; padding: 0 7px; font: 700 10.5px/16px "Comic Sans MS", "Comic Neue", "Noto Sans", sans-serif; background: #fff; box-shadow: 0 0 0 2px var(--ink); rotate: -3deg; }
+  .cover .sleeve { clip-path: polygon(10% 0, 100% 5%, 90% 100%, 0 94%); border-radius: 0; aspect-ratio: auto; }
+  .title { --x: 248; --y: 66; --w: 186; --h: 38; font: 34px/38px var(--shout); letter-spacing: .02em; color: var(--light); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; rotate: -3deg; padding-left: 4px; text-transform: uppercase; transform: scale(calc(1 + var(--beat) * .05)); }
+  .artist { --x: 251; --y: 95; --h: 17; width: max-content; max-width: 180px; padding: 0 7px; font: 700 11px/17px "Comic Neue", sans-serif; background: var(--paper); box-shadow: 0 0 0 2px var(--ink); rotate: -3deg; }
   .artist:empty { display: none; }
-  .wave { --x: 252; --y: 134; --w: 168; --h: 44; color: #fff; filter: drop-shadow(2px 2px 0 var(--ink)); transform: skewX(-12deg); }
-  .p1, .p2, .p3 { display: block; --w: 34; --h: 34; font: 900 30px/34px "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", sans-serif; text-align: center; color: color-mix(in srgb, var(--shell), black 25%); -webkit-text-stroke: 4px #fff; paint-order: stroke fill; filter: drop-shadow(0 0 1px var(--ink)); z-index: 1; opacity: min(1, var(--beat) * 5); transform: scale(calc(.6 + var(--beat) * .9)); }
-  :is(.p1, .p2, .p3)::before { content: "\30B4"; }
-  .p1 { --x: 26; --y: 150; rotate: -14deg; }
-  .p2 { --x: 152; --y: 168; rotate: 10deg; }
-  .p3 { --x: 166; --y: 136; rotate: -6deg; }
-  .key { --y: 186; --w: 34; --h: 30; --i: 13; --paper: #fff; --edge: calc(100% - 8px) calc(100% - 5px); clip-path: polygon(14% 0, 100% 0, 86% 100%, 0 100%); color: var(--ink); background: linear-gradient(var(--paper), var(--paper)) 50% / var(--edge) no-repeat, var(--ink); }
-  .key:hover { --paper: var(--light); background: linear-gradient(var(--paper), var(--paper)) 50% / var(--edge) no-repeat, var(--ink); }
+  .wave { --x: 252; --y: 136; --w: 168; --h: 40; color: var(--ink); transform: skewX(-12deg); }
+  /* the menace that hangs in the air: heavy katakana in ink, outlined in the paper, stacked and rising */
+  .p1, .p2, .p3 { display: block; --w: 52; --h: 52; text-align: center; color: var(--ink); -webkit-text-stroke: 4px var(--paper); paint-order: stroke fill; z-index: 1; transform: scale(calc(.92 + var(--beat) * .3)); }
+  :is(.p1, .p2, .p3)::before { content: "\30B4"; font-family: "Menace", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif; }
+  .p1 { --x: 22; --y: 196; font-size: 26px; line-height: 52px; rotate: -14deg; }
+  .p2 { --x: 54; --y: 188; font-size: 32px; line-height: 52px; rotate: -6deg; }
+  .p3 { --x: 92; --y: 177; font-size: 40px; line-height: 52px; rotate: 3deg; }
+  .key { --y: 186; --w: 34; --h: 30; --i: 13; --face: var(--paper); --edge: calc(100% - 6px) calc(100% - 6px); color: var(--ink); background: linear-gradient(var(--face), var(--face)) 50% / var(--edge) no-repeat, var(--ink); }
+  .key:hover { --face: color-mix(in srgb, var(--paper), var(--light) 22%); }
   [data-do="prev"] { --x: 190; }
-  .go { --x: 229; --w: 48; --h: 38; --i: 18; --paper: var(--light); --edge: calc(100% - 11px) calc(100% - 6px); }
+  .go { --x: 229; --w: 46; --h: 38; --i: 18; --face: var(--light); color: var(--paper); }
+  .go:hover { --face: color-mix(in srgb, var(--light), var(--ink) 18%); }
   [data-do="next"] { --x: 268; }
-  .round { --y: 22; --w: 22; --h: 18; --i: 10; }
+  .round { --y: 22; --w: 22; --h: 18; --i: 10; --edge: calc(100% - 4px) calc(100% - 4px); }
   [data-do="library"] { --x: 205; }
-  [data-do="queue"] { --x: 226; }
-  [data-do="settings"] { --x: 247; }
-  [data-do="overlay"] { --x: 268; }
+  [data-do="queue"] { --x: 228; }
+  [data-do="settings"] { --x: 251; }
+  [data-do="overlay"] { --x: 274; }
   [data-do="min"] { --x: 304; }
-  [data-do="close"] { --x: 326; }
-  .key.round.on { --paper: var(--light); color: var(--ink); filter: none; }
-  [data-do="hush"], [data-do="hush"]:hover { --x: 298; --y: 178; --i: 12; background: none; clip-path: none; color: #fff; }
-  .loud { --x: 318; --y: 195; --w: 48; --h: 14; }
-  .seek { --line: 8px; --line-round: 0; --groove: #fff; --fill: var(--light); }
+  [data-do="close"] { --x: 327; }
+  .key.round.on { --face: var(--ink); color: var(--paper); filter: none; }
+  [data-do="hush"], [data-do="hush"]:hover { --x: 296; --y: 178; --i: 12; background: none; color: var(--ink); }
+  .loud { --x: 316; --y: 195; --w: 44; --h: 14; }
+  .seek { --line: 7px; --line-round: 0; --groove: var(--paper); --fill: var(--light); }
   .seek::-webkit-slider-runnable-track { box-shadow: 0 0 0 2px var(--ink); }
-  .seek::-webkit-slider-thumb { width: 6px; height: 14px; margin-top: -3px; border-radius: 0; background: var(--ink); }
-  .seek:not(.loud) { --x: 175; --y: 221; --w: 248; --h: 16; }
-  .time { font: italic 13px/1 var(--shout); color: #fff; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
-  .passed { --x: 28; --y: 221; }
-  .rest { --x: 322; --y: 221; }
-  .p5.new { display: block; --x: 175; --y: 120; --w: 350; --h: 240; z-index: 4; background: repeating-conic-gradient(#fff 0 3deg, var(--ink) 3.2deg 4deg, #fff 4.2deg 6deg); animation: hit .34s steps(5) forwards; }
-  .p4 { display: block; --x: 560; --y: 190; --w: 214; --h: 42; z-index: 3; background: var(--ink); clip-path: polygon(0 50%, 16% 0, 16% 18%, 100% 18%, 100% 82%, 16% 82%, 16% 100%); font: italic 700 15px/42px Georgia, "Times New Roman", serif; color: #fff; text-align: center; padding-left: 22px; transition: left .5s cubic-bezier(.2, .9, .3, 1); }
+  .seek::-webkit-slider-thumb { width: 6px; height: 15px; margin-top: -4px; border-radius: 0; background: var(--ink); box-shadow: 0 0 0 1.5px var(--paper); }
+  .seek:not(.loud) { --x: 175; --y: 221; --w: 240; --h: 16; }
+  .time { font: 15px/1 var(--shout); letter-spacing: .04em; color: var(--paper); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+  .passed { --x: 30; --y: 221; }
+  .rest { --x: 320; --y: 221; }
+  /* a new song hits like a turned page: the same lines, printed white on black for a moment */
+  .p5.new { display: block; --x: 175; --y: 120; --w: 350; --h: 240; z-index: 4; background: url(art/manga.webp) 0 0 / 100% 100%; filter: invert(1) contrast(1.4); animation: hit .34s steps(5) forwards; }
+  .p4 { display: block; --x: 560; --y: 190; --w: 214; --h: 42; z-index: 3; background: var(--ink); clip-path: polygon(0 50%, 16% 0, 16% 18%, 100% 18%, 100% 82%, 16% 82%, 16% 100%); font: italic 700 15px/42px Georgia, "Times New Roman", serif; color: var(--paper); text-align: center; padding-left: 22px; transition: left .5s cubic-bezier(.2, .9, .3, 1); }
   .p4::before { content: "to be continued"; }
-  &.ending { filter: sepia(.75) saturate(1.3); }
+  &.ending { filter: sepia(.6); }
   &.ending .p4 { --x: 240; }
 }
 @keyframes hit { 0% { opacity: 1; } 60% { opacity: .7; } 100% { opacity: 0; } }

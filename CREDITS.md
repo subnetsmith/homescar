@@ -1,6 +1,6 @@
 # Credits
 
-Everything here was given away by the people who made it: CC0, or released into the public domain. Thank you.
+Everything here was given away by the people who made it: CC0, public domain, or for the fonts the SIL Open Font License. Thank you.
 
 ## Pictures
 
@@ -27,6 +27,11 @@ Squid ink is *Cymbula granatina*, [RMNH.MOL.137417](https://medialib.naturalis.n
 
 **A song with no cover** gets a plain card sleeve: ambientCG's [Paper 002](https://ambientcg.com/view?id=Paper002), with the creases of
 [Paper 003](https://ambientcg.com/view?id=Paper003) (CC0).
+
+**Bizarre** is printed on ambientCG's [Paper 001](https://ambientcg.com/view?id=Paper001) (CC0), tinted like newsprint. Its fonts
+are [Bangers](https://fonts.google.com/specimen/Bangers) (Vernon Adams), [Comic Neue](https://fonts.google.com/specimen/Comic+Neue)
+(Craig Rozynski) and [Reggae One](https://fonts.google.com/specimen/Reggae+One) (Fontworks), under the SIL Open Font License, which is in
+`ui/fonts` beside them.
 
 **The made-up albums** in the README's pictures use photographs from [Wikimedia Commons](https://commons.wikimedia.org):
 

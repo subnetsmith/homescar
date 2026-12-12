@@ -122,7 +122,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; }
 .tick { padding: 3px 0; }
 .tick input { accent-color: var(--lamp); margin: 0; }
 .chip.picture { width: 54px; height: 54px; box-shadow: none; background: center / contain no-repeat; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .8)); }
-.chip.manga { width: 50px; height: 38px; margin: 8px 0; border: 2px solid #120a1c; background: repeating-conic-gradient(from 1deg at 30% 50%, #120a1c 0 2deg, transparent 2.5deg 14deg), radial-gradient(circle at 30% 50%, #fff 14%, var(--c) 42%, var(--a) 43%); }
+.chip.manga { width: 50px; height: 38px; margin: 8px 0; border: 2px solid #17120f; background: url(art/manga.webp) 100% 40% / 230% 230%; }
 .chip.aero { background: url(art/aero.webp) 60% 45% / 90px, var(--a); box-shadow: 0 0 0 4px #a9cfe4, 0 0 0 5px #24496a; width: 42px; height: 30px; margin: 5px 0; }
 .chip:not(.picture, .manga, .aero) { box-shadow: 0 0 0 1px rgba(var(--tint), .4); background: linear-gradient(90deg, var(--c) 60%, transparent 0) 6px 25px / 28px 3px no-repeat, linear-gradient(var(--b), var(--b)) 6px 8px / 16px 3px no-repeat, linear-gradient(var(--b), var(--b)) 6px 14px / 24px 2px no-repeat, var(--a); }
 

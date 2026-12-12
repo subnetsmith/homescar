@@ -27,7 +27,7 @@ export const THEMES = [
   card("Needle meter",  "meter",    "#2a2a30", "#c8281f", "#221d18", "#ece7da", "#7d4b27", "#7d4b27", "#7d4b27"),
   card("90s laptop",    "laptop",   "#bdbbb0", "#46ff6e", "#b7ffc4", "#07110a", "#bdbbb2", "#bdbbb2", "#bdbbb2"),
   card("Craft hour",    "craft",    "#d9a52a", "#e23b2e", "#33251c", "#f5ecd4", "#4f8f66", "#b33a38", "#3a76b0"),
-  card("Bizarre",       "manga",    "#6b2fb3", "#ffd21f", "#1a1026", "#fffaf0", "#6b2fb3", "#0f9a93", "#d9348b"),
+  card("Bizarre",       "manga",    "#efe6d2", "#c8262b", "#17120f", "#f6f0e2", "#efe6d2", "#efe6d2", "#efe6d2"),
   card("Simple",        "simple",   "#ffffff", "#1c1c1f", "#1c1c1f", "#f4f4f5", "#ffffff", "#ffffff", "#ffffff"),
   card("Simple dark",   "simple",   "#202124", "#f1f1f3", "#ececf0", "#18191b", "#202124", "#202124", "#202124"),
   card("Frutiger Aero", "aero",     "#5cc4ee", "#4fb321", "#0b3b57", "#eefaff", "#7fcdf0", "#9bdc74", "#72d3d6"),

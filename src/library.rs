@@ -64,6 +64,8 @@ impl Library {
         let db = Connection::open(file).map_err(oops)?;
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
+             -- still safe from a crash, and the scan doesn't wait on the disk after every song
+             PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);
              CREATE TABLE IF NOT EXISTS tracks (

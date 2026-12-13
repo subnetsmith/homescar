@@ -1,6 +1,6 @@
 import { settle, draggable } from "./piece.js";
 import { slider } from "./card.js";
-import { el, key, shortcuts } from "./list.js";
+import { el, key, shortcuts, SLEEP, asleep } from "./list.js";
 import { ART, COLOURS, SHELLS, THEMES, THINGS, full } from "./theme.js";
 
 const { invoke } = window.__TAURI__.core;
@@ -78,13 +78,24 @@ const sizes = el("div", { className: "keys" }, ...[100, 125, 150, 200].map((s) =
 const sized = () => [...sizes.children].forEach((b) => { const on = +b.value === (settings.size || 100); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
 sized();
 
+const sleeps = el("div", { className: "keys" }, ...SLEEP.map((m) => {
+  const b = el("button", { className: "key", textContent: m === 0 ? "Off" : m < 0 ? "End of this song" : `${m} min`, onclick: () => invoke("sleep", { minutes: m }) });
+  b.value = m;
+  return b;
+})), sleepLeft = el("p", { className: "dim" });
+
 const tick = (k, label) => el("label", { className: "tick" }, el("input", { type: "checkbox", checked: settings[k], onchange: (e) => change({ [k]: e.target.checked }) }), label);
 
 const overlay = el("label", { className: "tick" }, el("input", { type: "checkbox", onchange: () => invoke("panel", { name: "overlay" }) }), "Show the overlay (O)");
 const clearer = (v) => change({ overlay_clear: Math.round(v * 80) });
 const clearness = slider("How see-through the overlay is", "seek", clearer, clearer);
 clearness.put(settings.overlay_clear / 80);
-const hear = (state) => { now = state; overlay.firstChild.checked = now.panels.includes("overlay"); };
+const hear = (state) => {
+  now = state;
+  overlay.firstChild.checked = now.panels.includes("overlay");
+  [...sleeps.children].forEach((b) => { const on = +b.value === now.sleep; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  sleepLeft.textContent = asleep(now) || "Fades the music out, then pauses it (Z).";
+};
 
 const clicks = (v) => change({ clicks: Math.round(v * 100) });
 const clicking = slider("How loud they are", "seek", clicks, clicks);
@@ -94,6 +105,7 @@ well.append(el("div", { className: "settings" },
   el("h1", { textContent: "Shells" }), shells, el("h1", { textContent: "Things" }), things, el("h1", { textContent: "Plain players" }), cards, kept,
   el("h1", { textContent: "Your own colours" }), colours, keep,
   el("h1", { textContent: "Size" }), sizes, el("h1", { textContent: "Player" }), tick("on_top", "Keep on top of other windows"), tick("play_on_start", "Start playing when Homescar opens"), tick("time_left", "Show the time left, not the length"),
+  el("h1", { textContent: "Sleep" }), sleeps, sleepLeft,
   el("h1", { textContent: "Sounds of the player" }), el("p", { className: "dim", textContent: "Keys click, tape clunks, the television warms up. The plain players are silent." }),
   tick("clicks_off", "Mute them"), el("label", { className: "tick" }, "How loud", clicking),
   el("h1", { textContent: "Overlay" }), el("p", { className: "dim", textContent: "A small player that stays over your other windows." }),

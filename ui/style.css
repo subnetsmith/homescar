@@ -93,6 +93,7 @@ input::placeholder { color: var(--dim); }
 .note h1 { font-size: 16px; font-weight: normal; margin: 0 0 6px; }
 .keys { display: flex; align-items: center; gap: 5px; }
 .keys .key { flex: none; }
+.settings .keys { flex-wrap: wrap; }
 .note .keys { gap: 6px; margin: 14px 0 20px; }
 
 /* settings */

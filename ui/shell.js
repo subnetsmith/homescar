@@ -1,5 +1,5 @@
 import { settle, draggable } from "./piece.js";
-import { el, key, icon, shortcuts } from "./list.js";
+import { el, key, icon, shortcuts, asleep } from "./list.js";
 import { player, slider } from "./card.js";
 import { worn } from "./theme.js";
 import { click } from "./clicks.js";
@@ -182,6 +182,7 @@ function hear(state) {
   const line = state.track ? `${state.track.title}, ${state.track.artist}` : "Nothing playing";
   const say = document.getElementById("say");
   if (say.textContent !== line) { say.textContent = line; document.title = state.track ? `${state.track.title} - Homescar` : "Homescar"; }
+  piece.title = asleep(state);
   ask();
   wake();
 }

@@ -42,6 +42,7 @@ Every button says what it does when you point at it. There are keys too:
 | Open the library, queue, settings or overlay | L, Q, S and O |
 | Change the player or a setting | Right-click the player or the overlay |
 | Find the song that's playing | G |
+| Sleep timer: off, 15, 30 or 60 minutes, or the end of this song | Z goes through them, or choose in Settings |
 | Fill the screen with a video (Windows) | F, or double-click the television. Escape goes back |
 | Add music | Choose a folder in the library, or drop one on any window |
 | Move it | Drag it anywhere that isn't a button |
@@ -49,6 +50,9 @@ Every button says what it does when you point at it. There are keys too:
 Panels click into place beside the player and move with it. Drag one away and it stays where you put it.
 
 Cleared the queue by mistake? The button says Undo for ten seconds.
+
+The sleep timer fades the music out over ten seconds, then pauses it, so Space carries on from there. Pointing at
+the player says how long is left.
 
 Your keyboard's media keys work, and the song shows up in the system's own media controls.
 
@@ -119,7 +123,7 @@ cargo test
 2. **0.3** Equaliser, crossfade, volume levelling, speed, your own keys
 3. **0.4** Jellyfin, internet radio, network shares
 4. **0.5** Visualisers, playlists that fill themselves, play counts, tag and cover editing
-5. **1.0** Sleep timer, alarm, Last.fm, ListenBrainz, Discord
+5. **1.0** Alarm, Last.fm, ListenBrainz, Discord
 
 ## Licence
 

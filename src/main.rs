@@ -8,6 +8,7 @@ mod playlists;
 mod queue;
 mod resample;
 mod settings;
+mod sleep;
 
 use desk::{Desk, Places};
 use engine::{Engine, Source};
@@ -16,6 +17,7 @@ use playlists::Playlist;
 use queue::{Entry, Queue, Repeat};
 use serde::{Deserialize, Serialize};
 use settings::Settings;
+use sleep::Sleep;
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -34,6 +36,7 @@ struct Hub {
     library: Library,
     /// Something to tell the user, once.
     trouble: Mutex<Option<String>>,
+    sleep: Mutex<Sleep>,
 }
 
 impl Source for Hub {
@@ -42,6 +45,10 @@ impl Source for Hub {
         self.library.path(track)
     }
     fn next(&self, uid: u64) -> Option<u64> {
+        // follow() picks up from the next one when it sees the engine stop
+        if lock(&self.sleep).chosen == Sleep::SONG {
+            return None;
+        }
         lock(&self.queue).after(uid)
     }
     fn failed(&self, uid: u64) {
@@ -93,6 +100,9 @@ struct Now {
     panels: Vec<String>,
     scanning: bool,
     trouble: Option<String>,
+    /// The sleep timer's choice, and seconds until it fades out.
+    sleep: i32,
+    sleep_left: f64,
 }
 
 impl App {
@@ -101,6 +111,7 @@ impl App {
             let q = lock(&self.hub.queue);
             (q.current, q.track(q.current), q.shuffle, q.repeat)
         };
+        let sleep = *lock(&self.hub.sleep);
         Now {
             uid,
             track: id.and_then(|t| self.hub.library.track(t)),
@@ -111,7 +122,15 @@ impl App {
             panels: self.desk.open_panels(),
             scanning: self.scanning.load(Relaxed),
             trouble: None,
+            sleep: sleep.chosen,
+            sleep_left: sleep.left(Instant::now()).unwrap_or(0.0),
         }
+    }
+
+    fn set_sleep(&self, to: Sleep) {
+        *lock(&self.hub.sleep) = to;
+        // back to how loud it was, if it was fading
+        self.engine.set_volume(*lock(&self.volume));
     }
 
     fn playing(&self) -> bool {
@@ -267,7 +286,7 @@ impl App {
 
 /// Follows the engine: moves the marker along the queue as songs change, and saves now and then.
 fn follow(me: Arc<App>, app: AppHandle) {
-    let (mut last, mut shown) = (0, 0);
+    let (mut last, mut shown, mut minutes) = (0, 0, None);
     let mut saved = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(60));
@@ -279,7 +298,24 @@ fn follow(me: Arc<App>, app: AppHandle) {
             } else {
                 !me.engine.paused()
             };
-            if by_itself && uid == 0 {
+            if by_itself && lock(&me.hub.sleep).chosen == Sleep::SONG {
+                // the end of the song: paused at the start of the next one
+                me.set_sleep(Sleep::default());
+                me.engine.pause(true);
+                if uid != 0 {
+                    // it had already moved on before the timer was set
+                    me.engine.play(uid, 0.0);
+                } else {
+                    let next = lock(&me.hub.queue).after(last);
+                    match next {
+                        Some(n) => {
+                            *lock(&me.resume) = 0.0;
+                            lock(&me.hub.queue).current = n;
+                        }
+                        None => me.finish(),
+                    }
+                }
+            } else if by_itself && uid == 0 {
                 me.finish();
             }
             if by_itself {
@@ -292,6 +328,20 @@ fn follow(me: Arc<App>, app: AppHandle) {
         if current != shown {
             shown = current;
             me.show_on_keys();
+        }
+        let sleep = *lock(&me.hub.sleep);
+        match sleep.gain(Instant::now()) {
+            Some(g) if g < 1.0 => me.engine.set_volume(*lock(&me.volume) * g),
+            None => {
+                me.engine.pause(true);
+                me.set_sleep(Sleep::default());
+            }
+            Some(_) => {}
+        }
+        // the page shows whole minutes: tell it when one goes by
+        let left = sleep.left(Instant::now()).map(|s| (s / 60.0).ceil() as u64);
+        if std::mem::replace(&mut minutes, left) != left {
+            me.tell(&app);
         }
         let trouble = lock(&me.hub.trouble).is_some();
         if trouble {
@@ -365,6 +415,14 @@ fn step(app: AppHandle, me: Me, by: i64) {
 fn seek(app: AppHandle, me: Me, to: f64) {
     me.seek(to);
     me.tell(&app);
+}
+
+/// The sleep timer: 15, 30 or 60 minutes, -1 for the end of this song, 0 for off.
+#[tauri::command]
+fn sleep(app: AppHandle, me: Me, minutes: i32) -> Res<()> {
+    me.set_sleep(Sleep::new(minutes, Instant::now()).ok_or("not a sleep time")?);
+    me.tell(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -719,7 +777,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&dir)?;
     let library = Library::open(&dir.join("homescar.db"))?;
     let saved: Saved = library.saved("app").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let hub = Arc::new(Hub { queue: Mutex::new(saved.queue), library, trouble: Mutex::new(None) });
+    let hub = Arc::new(Hub { queue: Mutex::new(saved.queue), library, trouble: Mutex::new(None), sleep: Mutex::new(Sleep::default()) });
     let engine = Engine::start(hub.clone());
     engine.set_volume(saved.volume);
     let me = Arc::new(App {
@@ -833,7 +891,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            now, frame, toggle, click, step, seek, set_volume, mute, set_shuffle, set_repeat, play_tracks, enqueue, queue, queue_jump, queue_remove,
+            now, frame, toggle, click, step, seek, sleep, set_volume, mute, set_shuffle, set_repeat, play_tracks, enqueue, queue, queue_jump, queue_remove,
             queue_move, queue_clear, queue_unclear, tracks, folders, playlists, playlist_new, playlist_add, playlist_order,
             playlist_rename, playlist_delete, playlist_open, settings, change, add_folder, remove_folder, rescan, cut, ready, broken, panel, reveal, drag, fill, minimise, quit
         ])

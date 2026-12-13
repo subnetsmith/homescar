@@ -6,6 +6,10 @@ export const el = (tag, props = {}, ...kids) => {
   return e;
 };
 
+// the sleep timer's choices, in the order Z goes through them: off, minutes, the end of this song
+export const SLEEP = [0, 15, 30, 60, -1];
+export const asleep = (s) => !s?.sleep ? "" : s.sleep < 0 ? "Pauses at the end of this song" : s.sleep_left > 0 ? `Pauses in ${Math.ceil(s.sleep_left / 60)} min` : "Fading out";
+
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 // a plain card sleeve with the names typed on it, until the picture arrives, or for good if there isn't one
@@ -136,6 +140,7 @@ export function shortcuts(invoke, now) {
       o: () => invoke("panel", { name: "overlay" }),
       m: () => invoke("mute"),
       g: () => invoke("reveal"),
+      z: () => invoke("sleep", { minutes: SLEEP[(SLEEP.indexOf(s?.sleep ?? 0) + 1) % SLEEP.length] }),
     }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     if (!run || e.altKey || (e.ctrlKey && e.key.length === 1) || (e.key === " " && e.target.matches("button"))) return;
     e.preventDefault();

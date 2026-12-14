@@ -69,6 +69,13 @@ export async function settle(box) {
   await fit();
   await invoke("ready");
   drawn = true;
+  // On COSMIC's one window a piece can be cut while it still has the whole screen's size, so cut again when it changes.
+  // A film filling the screen keeps its own cut.
+  let resized;
+  addEventListener("resize", () => {
+    clearTimeout(resized);
+    resized = setTimeout(() => { if (!document.documentElement.classList.contains("cinema")) fit(); }, 100);
+  });
   const again = () => {
     matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => { fit(); again(); }, { once: true });
   };

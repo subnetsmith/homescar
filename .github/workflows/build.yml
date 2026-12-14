@@ -47,6 +47,7 @@ jobs:
         run: dbus-run-session -- python3 tools/try_linux.py "out/${{ matrix.as }}"
       - name: And the one window COSMIC gets
         if: runner.os == 'Linux'
+        timeout-minutes: 8
         run: dbus-run-session -- python3 tools/try_stage.py "out/${{ matrix.as }}"
       - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4

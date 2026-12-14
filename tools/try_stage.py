@@ -24,7 +24,7 @@ def check(what, ok, seen=""):
 
 
 def run(*a):
-    return subprocess.run(a, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(a, capture_output=True, text=True, check=True, timeout=20).stdout
 
 
 def windows():
@@ -49,7 +49,7 @@ def takes_click(x, y):
     """Is there a window under this point that would get the click, or does it go to the desktop?"""
     run("xdotool", "mousemove", str(x), str(y))
     time.sleep(0.2)
-    got = subprocess.run(["xdotool", "getmouselocation", "--shell"], capture_output=True, text=True)
+    got = subprocess.run(["xdotool", "getmouselocation", "--shell"], capture_output=True, text=True, timeout=10)
     found = re.search(r"WINDOW=(\d+)", got.stdout)
     if not found:
         print("getmouselocation:", got.returncode, got.stdout, got.stderr, flush=True)
@@ -59,11 +59,15 @@ def takes_click(x, y):
 
 def whose(x, y):
     """The window under a point, by name, and its place."""
-    got = subprocess.run(["xdotool", "mousemove", str(x), str(y), "getmouselocation", "--shell"], capture_output=True, text=True).stdout
-    wid = re.search(r"WINDOW=(\d+)", got)[1]
-    name = subprocess.run(["xdotool", "getwindowname", wid], capture_output=True, text=True).stdout.strip()
-    info = subprocess.run(["xwininfo", "-id", wid], capture_output=True, text=True).stdout
-    return wid, name, " ".join(re.findall(r"(?:Absolute upper-left [XY]|Width|Height|Map State):\s+\S+", info))
+    try:
+        run("xdotool", "mousemove", str(x), str(y))
+        got = subprocess.run(["xdotool", "getmouselocation", "--shell"], capture_output=True, text=True, timeout=10).stdout
+        wid = re.search(r"WINDOW=(\d+)", got)[1]
+        tree = subprocess.run(["xwininfo", "-children", "-id", wid], capture_output=True, text=True, timeout=10).stdout
+        info = subprocess.run(["xwininfo", "-id", wid], capture_output=True, text=True, timeout=10).stdout
+        return wid, " ".join(re.findall(r"(?:Window id: .*|Absolute upper-left [XY]|Width|Height|Map State):\s*\S+.*", info))[:300], tree[:400]
+    except Exception as e:
+        return "whose failed", repr(e)
 
 
 def at(spot, x, y):

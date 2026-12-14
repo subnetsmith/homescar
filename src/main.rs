@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, Webview};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -571,8 +571,8 @@ fn playlist_delete(app: AppHandle, me: Me, id: i64) -> Res<()> {
 
 /// Picks an .m3u, or a Spotify list as a .csv, and takes it in. None: you changed your mind.
 #[tauri::command(async)]
-fn playlist_open(app: AppHandle, window: WebviewWindow, me: Me) -> Res<Option<(i64, String)>> {
-    let picked = app.dialog().file().set_parent(&window).set_title("Open a playlist").add_filter("Playlists", &["m3u", "m3u8", "csv"]).blocking_pick_file();
+fn playlist_open(app: AppHandle, window: Webview, me: Me) -> Res<Option<(i64, String)>> {
+    let picked = app.dialog().file().set_parent(&window.window()).set_title("Open a playlist").add_filter("Playlists", &["m3u", "m3u8", "csv"]).blocking_pick_file();
     let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
     told(&app, me.hub.library.playlist_open(&path)).map(Some)
 }
@@ -610,11 +610,11 @@ fn change(app: AppHandle, me: Me, to: Settings) -> Res<()> {
 
 /// Opens the system's folder picker, or takes your Music folder if `music` is set.
 #[tauri::command(async)]
-fn add_folder(app: AppHandle, window: WebviewWindow, me: Me, music: bool) -> Res<()> {
+fn add_folder(app: AppHandle, window: Webview, me: Me, music: bool) -> Res<()> {
     let picked = if music {
         Some(app.path().audio_dir().map_err(|_| "there's no Music folder on this computer")?)
     } else {
-        let picked = app.dialog().file().set_parent(&window).set_title("Add a folder of music").blocking_pick_folder();
+        let picked = app.dialog().file().set_parent(&window.window()).set_title("Add a folder of music").blocking_pick_folder();
         picked.and_then(|p| p.into_path().ok())
     };
     if let Some(path) = picked {
@@ -660,7 +660,7 @@ fn rescan(app: AppHandle, me: Me) {
 }
 
 #[tauri::command]
-fn cut(window: WebviewWindow, me: Me, rows: Vec<[i32; 4]>) -> Res<()> {
+fn cut(window: Webview, me: Me, rows: Vec<[i32; 4]>) -> Res<()> {
     if rows.is_empty() || rows.len() > 20_000 || rows.iter().flatten().any(|v| !(0..=20_000).contains(v)) {
         return Err("not a shape".into());
     }
@@ -668,13 +668,13 @@ fn cut(window: WebviewWindow, me: Me, rows: Vec<[i32; 4]>) -> Res<()> {
 }
 
 #[tauri::command]
-fn ready(window: WebviewWindow, me: Me) {
+fn ready(window: Webview, me: Me) {
     me.desk.ready(&window);
 }
 
 /// A page hit an error. If the shell never managed to draw itself there's nothing on screen, so say it out loud.
 #[tauri::command]
-fn broken(app: AppHandle, window: WebviewWindow, why: String, fatal: bool) {
+fn broken(app: AppHandle, window: Webview, why: String, fatal: bool) {
     let why: String = why.chars().take(500).collect();
     eprintln!("{}: {why}", window.label());
     if fatal && window.label() == desk::SHELL {
@@ -700,7 +700,7 @@ fn reveal(app: AppHandle, me: Me) {
 }
 
 #[tauri::command]
-fn drag(window: WebviewWindow, me: Me, step: String) {
+fn drag(window: Webview, me: Me, step: String) {
     match step.as_str() {
         "start" => me.desk.drag_start(&window),
         "move" => me.desk.drag_move(&window),
@@ -735,8 +735,8 @@ async fn update(app: AppHandle, me: Me<'_>, install: bool) -> Res<(String, Optio
 
 #[tauri::command]
 fn minimise(app: AppHandle) {
-    if let Some(w) = app.get_webview_window(desk::SHELL) {
-        let _ = w.minimize();
+    if let Some(w) = app.get_webview(desk::SHELL) {
+        let _ = w.window().minimize();
     }
 }
 
@@ -765,7 +765,7 @@ fn media_key(app: &AppHandle, me: &App, e: MediaControlEvent) {
 }
 
 fn surface(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(desk::SHELL) {
+    if let Some(w) = app.get_webview(desk::SHELL).map(|w| w.window()) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
@@ -830,8 +830,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     // Wayland doesn't let a program place its own windows, and docking is nothing but that.
     // XWayland, which the usual Wayland desktops have, does.
+    // On COSMIC everything shares one window that doesn't move, so it can stay on Wayland, which knows where it takes clicks.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("GDK_BACKEND").is_none() {
+    if desk::staged() {
+        // the renderer that hands pictures straight to the desktop leaves some AppImages blank
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    } else if std::env::var_os("GDK_BACKEND").is_none() {
         std::env::set_var("GDK_BACKEND", "x11");
     }
 
@@ -887,15 +893,20 @@ fn main() {
             }
             if let tauri::WindowEvent::Moved(at) = e {
                 let me = w.state::<Arc<App>>();
-                if let Some(w) = w.app_handle().get_webview_window(w.label()) {
+                if let Some(w) = w.app_handle().get_webview(w.label()) {
                     if me.desk.moved(&w, (at.x, at.y)) {
                         me.dirty.store(true, Relaxed);
                     }
                 }
             }
-            // closing a panel from outside (Alt+F4) puts it away; closing the shell closes everything
+            if let tauri::WindowEvent::Resized(_) = e {
+                if w.label() == desk::STAGE {
+                    w.state::<Arc<App>>().desk.stage_resized(w.app_handle());
+                }
+            }
+            // closing a panel from outside (Alt+F4) puts it away; closing the shell (or the stage) closes everything
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
-                if w.label() == desk::SHELL {
+                if w.label() == desk::SHELL || w.label() == desk::STAGE {
                     w.app_handle().exit(0);
                     return;
                 }

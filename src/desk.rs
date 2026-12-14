@@ -4,13 +4,18 @@
 //! A docked panel has one home spot against the shell and moves with it. Opening a panel near the edge of the
 //! screen nudges the shell over to make room, and closing it lets the shell go home again.
 //! The overlay is a piece too, but a free one: it floats over everything and docks to nothing.
+//!
+//! COSMIC draws a line round every window that isn't maximised and lists each one in its launcher. There the pieces
+//! (all but the overlay) share one see-through window instead, the stage: maximised, and taking clicks only where a
+//! piece is, so the rest reach whatever is behind. Positions are then from the stage's corner, not the screen's.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Webview, WebviewBuilder, WebviewUrl, WebviewWindowBuilder};
 
 pub const SHELL: &str = "shell";
+pub const STAGE: &str = "stage";
 /// Room for the tallest and the widest body; each is cut to its own size.
 const SHELL_SIZE: (f64, f64) = (390.0, 430.0);
 pub const OVERLAY: &str = "overlay";
@@ -111,6 +116,24 @@ pub struct Desk {
     body: Mutex<(f64, f64)>,
     /// How much bigger than usual everything is.
     size: Mutex<f64>,
+    /// On the stage: the pieces showing, where each takes clicks (GTK's units, from its own corner), and the TV filling it.
+    shown: Mutex<BTreeSet<String>>,
+    shapes: Mutex<BTreeMap<String, Vec<[i32; 4]>>>,
+    filling: Mutex<bool>,
+}
+
+/// One window for everything: on COSMIC, or when HOMESCAR_STAGE says 1 (a test) or 0.
+pub fn staged() -> bool {
+    cfg!(target_os = "linux")
+        && match std::env::var("HOMESCAR_STAGE").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("COSMIC")),
+        }
+}
+
+fn on_stage(label: &str) -> bool {
+    label != OVERLAY && staged()
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -146,26 +169,45 @@ impl Desk {
         *lock(&self.size) = size;
         *lock(&self.places) = places;
         *lock(&self.body) = body(look);
-        let shell = window(app, SHELL, "Homescar", SHELL_SIZE, size).build()?;
-        let scale = shell.scale_factor()? * size;
-        let saved = lock(&self.places).shell.filter(|s| on_screen(app, *s, SHELL_SIZE, scale));
-        let screen = shell.primary_monitor()?;
+        let screen = app.primary_monitor()?;
+        if staged() {
+            let mut stage = tauri::window::WindowBuilder::new(app, STAGE).title("Homescar").decorations(false).shadow(false).transparent(true).maximized(true);
+            // with no window manager (a test) nothing maximises it, so it starts the size of the screen anyway
+            if let Some(m) = &screen {
+                let s = m.size().to_logical::<f64>(m.scale_factor());
+                stage = stage.position(0.0, 0.0).inner_size(s.width, s.height);
+            }
+            let stage = stage.build()?;
+            for (label, size, zoom) in self.zooms().filter(|z| z.0 != OVERLAY) {
+                stage.add_child(page(label), LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.0 * zoom, size.1 * zoom))?.hide()?;
+            }
+            // nothing takes clicks until something is drawn
+            self.reshape(app);
+        } else {
+            let shell = window(app, SHELL, "Homescar", SHELL_SIZE, size).build()?;
+            for p in PANELS {
+                window(app, p.label, p.title, p.size, size.min(PANEL_ZOOM)).parent(&shell)?.skip_taskbar(true).build()?;
+            }
+        }
+        let Some(shell) = app.get_webview(SHELL) else { return Ok(()) };
+        let scale = shell.window().scale_factor()? * size;
+        let kept = |s: &Spot, z| staged() || on_screen(app, *s, z, scale);
+        let saved = lock(&self.places).shell.filter(|s| kept(s, SHELL_SIZE));
         let spot = match (saved, &screen) {
             (Some(s), _) => s,
             (None, Some(m)) => {
-                let (p, s) = (m.position(), m.size());
+                let (p, s) = (if staged() { Default::default() } else { *m.position() }, m.size());
                 (p.x + s.width as i32 / 5, p.y + s.height as i32 / 4)
             }
             (None, None) => (200, 200),
         };
         lock(&self.places).shell = Some(spot);
-        shell.set_position(PhysicalPosition::new(spot.0, spot.1))?;
+        put_at(&shell, spot);
         for p in PANELS {
-            window(app, p.label, p.title, p.size, size.min(PANEL_ZOOM)).parent(&shell)?.skip_taskbar(true).build()?;
             let mut places = lock(&self.places);
             let panel = places.panels.entry(p.label.into()).or_default();
             // a panel left on a screen that's gone comes back to the shell
-            panel.at = panel.at.filter(|s| on_screen(app, *s, p.size, scale));
+            panel.at = panel.at.filter(|s| kept(s, p.size));
         }
         // nobody's child, so it stays when the shell is minimised; and it never takes the keyboard from a game
         window(app, OVERLAY, "Homescar overlay", OVERLAY_SIZE, size).skip_taskbar(true).always_on_top(true).focusable(false).build()?;
@@ -189,18 +231,23 @@ impl Desk {
 
     fn zoom(&self, app: &AppHandle) {
         for (label, size, zoom) in self.zooms() {
-            if let Some(w) = app.get_webview_window(label) {
-                let _ = w.set_size(LogicalSize::new(size.0 * zoom, size.1 * zoom));
-                let _ = w.set_zoom(zoom);
-                // GTK only resizes a window people can't resize if what's in it asks for the room
-                #[cfg(target_os = "linux")]
-                let _ = app.run_on_main_thread(move || {
-                    use gtk::prelude::WidgetExt;
-                    if let Ok(g) = w.gtk_window() {
-                        g.set_size_request((size.0 * zoom) as i32, (size.1 * zoom) as i32);
-                    }
-                });
+            let Some(w) = app.get_webview(label) else { continue };
+            let _ = w.set_zoom(zoom);
+            let room = LogicalSize::new(size.0 * zoom, size.1 * zoom);
+            if on_stage(label) {
+                let _ = w.set_size(room);
+                continue;
             }
+            let w = w.window();
+            let _ = w.set_size(room);
+            // GTK only resizes a window people can't resize if what's in it asks for the room
+            #[cfg(target_os = "linux")]
+            let _ = app.run_on_main_thread(move || {
+                use gtk::prelude::WidgetExt;
+                if let Ok(g) = w.gtk_window() {
+                    g.set_size_request((size.0 * zoom) as i32, (size.1 * zoom) as i32);
+                }
+            });
         }
     }
 
@@ -228,27 +275,59 @@ impl Desk {
 
     /// The shell takes the whole screen, with nothing else in front of it.
     pub fn fill(&self, app: &AppHandle, on: bool) {
-        let Some(shell) = app.get_webview_window(SHELL) else { return };
-        for w in self.open_panels().iter().filter_map(|l| app.get_webview_window(l)) {
-            let _ = if on { w.hide() } else { w.show() };
+        let Some(shell) = app.get_webview(SHELL) else { return };
+        *lock(&self.filling) = on;
+        for w in self.open_panels().iter().filter_map(|l| app.get_webview(l)) {
+            self.show(&w, !on);
         }
-        let _ = shell.set_fullscreen(on);
-        if !on {
+        let _ = shell.window().set_fullscreen(on);
+        if on {
+            self.stage_resized(app);
+        } else {
             self.zoom(app);
             self.arrange(app);
-            let _ = shell.set_focus();
+            let _ = shell.window().set_focus();
+        }
+    }
+
+    /// The stage is maximised, or full screen, or back: the TV fills it, or the pieces find room in it.
+    pub fn stage_resized(&self, app: &AppHandle) {
+        let (Some(stage), Some(shell)) = (app.get_window(STAGE), app.get_webview(SHELL)) else { return };
+        if *lock(&self.filling) {
+            let _ = shell.set_position(PhysicalPosition::new(0, 0));
+            let _ = stage.inner_size().map(|s| shell.set_size(s));
+            self.reshape(app);
+        } else {
+            self.make_room(app);
+            self.arrange(app);
+        }
+    }
+
+    fn show(&self, w: &Webview, on: bool) {
+        if !on_stage(w.label()) {
+            let w = w.window();
+            let _ = if on { w.show() } else { w.hide() };
+            return;
+        }
+        let _ = if on { w.show() } else { w.hide() };
+        let mut shown = lock(&self.shown);
+        if on {
+            shown.insert(w.label().into());
+        } else {
+            shown.remove(w.label());
         }
     }
 
     /// A page calls this once it has drawn itself, so nothing is ever seen half-made.
-    pub fn ready(&self, w: &WebviewWindow) {
+    pub fn ready(&self, w: &Webview) {
         let open = w.label() == SHELL || lock(&self.places).panels.get(w.label()).is_some_and(|p| p.open);
         if open {
             if w.label() != SHELL && w.label() != OVERLAY {
                 self.make_room(w.app_handle());
             }
             self.arrange(w.app_handle());
-            let _ = w.show();
+            self.show(w, true);
+            self.reshape(w.app_handle());
         }
     }
 
@@ -257,7 +336,7 @@ impl Desk {
     }
 
     pub fn toggle(&self, app: &AppHandle, label: &str) {
-        let Some(w) = app.get_webview_window(label) else { return };
+        let Some(w) = app.get_webview(label) else { return };
         let open = match lock(&self.places).panels.get_mut(label) {
             Some(p) => {
                 p.open = !p.open;
@@ -266,14 +345,15 @@ impl Desk {
             None => return,
         };
         if !open {
-            let _ = w.hide();
+            self.show(&w, false);
         }
         if label != OVERLAY {
             self.make_room(app);
         }
         self.arrange(app);
         if open {
-            let _ = w.show();
+            self.show(&w, true);
+            self.reshape(app);
         }
     }
 
@@ -286,15 +366,22 @@ impl Desk {
         }
     }
 
-    fn fit(&self, shell: &WebviewWindow) -> Fit {
-        let (screen, size) = (shell.scale_factor().unwrap_or(1.0), *lock(&self.size));
+    fn fit(&self, shell: &Webview) -> Fit {
+        let (screen, size) = (shell.window().scale_factor().unwrap_or(1.0), *lock(&self.size));
         Fit { scale: screen * size, panel: screen * size.min(PANEL_ZOOM), body: *lock(&self.body) }
     }
 
     /// Shift the shell from its home just enough that it and its docked panels all fit on its screen.
     fn make_room(&self, app: &AppHandle) {
-        let Some(shell) = app.get_webview_window(SHELL) else { return };
-        let Ok(Some(m)) = shell.current_monitor() else { return };
+        let Some(shell) = app.get_webview(SHELL) else { return };
+        let area = if staged() {
+            let Ok(s) = shell.window().inner_size() else { return };
+            (0, 0, s.width, s.height)
+        } else {
+            let Ok(Some(m)) = shell.window().current_monitor() else { return };
+            let a = m.work_area();
+            (a.position.x, a.position.y, a.size.width, a.size.height)
+        };
         let fit = self.fit(&shell);
         let mut places = lock(&self.places);
         let mut home = lock(&self.home);
@@ -305,11 +392,10 @@ impl Desk {
                 all.extend(home_spot(p.label, at, fit).map(|s| (s, (p.size.0 * fit.panel, p.size.1 * fit.panel))));
             }
         }
-        let area = m.work_area();
         let px = |v: f64| v as i32;
-        let (left, top) = (area.position.x, area.position.y);
-        let dx = nudge(all.iter().map(|(s, z)| (s.0, s.0 + px(z.0))), left, left + area.size.width as i32);
-        let dy = nudge(all.iter().map(|(s, z)| (s.1, s.1 + px(z.1))), top, top + area.size.height as i32);
+        let (left, top) = (area.0, area.1);
+        let dx = nudge(all.iter().map(|(s, z)| (s.0, s.0 + px(z.0))), left, left + area.2 as i32);
+        let dy = nudge(all.iter().map(|(s, z)| (s.1, s.1 + px(z.1))), top, top + area.3 as i32);
         *home = ((dx, dy) != (0, 0)).then_some(at);
         places.shell = Some((at.0 + dx, at.1 + dy));
     }
@@ -324,19 +410,45 @@ impl Desk {
         let _ = (app, on);
     }
 
-    pub fn cut(&self, w: &WebviewWindow, rows: &[[i32; 4]], through: bool) -> Result<(), String> {
+    pub fn cut(&self, w: &Webview, rows: &[[i32; 4]], through: bool) -> Result<(), String> {
         if cfg!(target_os = "linux") && through && w.label() == OVERLAY {
             return cut(w, &[[0, 0, 1, 1]], 1.0);
         }
         // a zoomed page on Linux still counts in pixels of the usual size
         let zoom = self.zooms().find(|z| z.0 == w.label()).map_or(1.0, |z| z.2);
-        cut(w, rows, zoom)
+        if !on_stage(w.label()) {
+            return cut(w, rows, zoom);
+        }
+        let rows = in_gtk(rows, w.window().scale_factor().unwrap_or(1.0), zoom);
+        lock(&self.shapes).insert(w.label().into(), rows);
+        self.reshape(w.app_handle());
+        Ok(())
+    }
+
+    /// The stage takes clicks where the pieces showing take them, and nowhere else.
+    fn reshape(&self, app: &AppHandle) {
+        let (Some(stage), Some(shell)) = (app.get_window(STAGE), app.get_webview(SHELL)) else { return };
+        let scale = stage.scale_factor().unwrap_or(1.0);
+        let spots: BTreeMap<String, Spot> = if *lock(&self.filling) {
+            [(SHELL.to_owned(), (0, 0))].into()
+        } else {
+            let places = lock(&self.places).clone();
+            places.spots(self.fit(&shell)).into_iter().map(|(l, s)| (l.to_owned(), s)).collect()
+        };
+        let shown = lock(&self.shown).clone();
+        let shapes = lock(&self.shapes);
+        let mut rects = vec![];
+        for (at, rows) in shown.iter().filter_map(|l| Some((spots.get(l)?, shapes.get(l)?))) {
+            let (x, y) = ((at.0 as f64 / scale).round() as i32, (at.1 as f64 / scale).round() as i32);
+            rects.extend(rows.iter().map(|r| [r[0] + x, r[1] + y, r[2], r[3]]));
+        }
+        take_clicks(&stage, rects);
     }
 
     pub fn keep_on_top(&self, app: &AppHandle, on: bool) {
         #[cfg(not(windows))]
-        if let Some(w) = app.get_webview_window(SHELL) {
-            let _ = w.set_always_on_top(on);
+        if let Some(w) = app.get_webview(SHELL) {
+            let _ = w.window().set_always_on_top(on);
         }
         // Lifting the shell should lift its panels too, but now and then Windows takes just one of them and leaves
         // the rest, shell included. So each goes up by itself. Coming down together has never gone wrong.
@@ -353,28 +465,45 @@ impl Desk {
     /// Put every window where `places` says.
     fn arrange(&self, app: &AppHandle) {
         let places = lock(&self.places).clone();
-        let Some(shell) = app.get_webview_window(SHELL) else { return };
-        for (label, (x, y)) in places.spots(self.fit(&shell)) {
-            if let Some(w) = app.get_webview_window(label) {
-                let _ = w.set_position(PhysicalPosition::new(x, y));
+        let Some(shell) = app.get_webview(SHELL) else { return };
+        let filling = *lock(&self.filling) && staged();
+        for (label, spot) in places.spots(self.fit(&shell)) {
+            if let Some(w) = app.get_webview(label).filter(|_| !(filling && label == SHELL)) {
+                put_at(&w, spot);
             }
         }
+        self.reshape(app);
     }
 
-    pub fn drag_start(&self, w: &WebviewWindow) {
+    /// Where the pointer is: on the screen, or on the stage.
+    fn pointer(&self, w: &Webview) -> Option<(f64, f64)> {
+        if on_stage(w.label()) {
+            return stage_pointer(w.app_handle());
+        }
+        w.window().cursor_position().ok().map(|c| (c.x, c.y))
+    }
+
+    pub fn drag_start(&self, w: &Webview) {
         // Wayland won't let a program place its own window, so there the desktop does the moving and `moved` follows it
-        if desktop_moves() {
-            let _ = w.start_dragging();
+        if desktop_moves() && !on_stage(w.label()) {
+            let _ = w.window().start_dragging();
             return;
         }
-        if let (Ok(c), Ok(p)) = (w.cursor_position(), w.outer_position()) {
-            *lock(&self.drag) = Some(Drag { label: w.label().into(), grab: (c.x - p.x as f64, c.y - p.y as f64) });
+        let at = if on_stage(w.label()) {
+            let places = lock(&self.places).clone();
+            let spots = places.spots(self.fit(w));
+            spots.into_iter().find(|s| s.0 == w.label()).map(|s| s.1)
+        } else {
+            w.window().outer_position().ok().map(|p| (p.x, p.y))
+        };
+        if let (Some(c), Some(p)) = (self.pointer(w), at) {
+            *lock(&self.drag) = Some(Drag { label: w.label().into(), grab: (c.0 - p.0 as f64, c.1 - p.1 as f64) });
         }
     }
 
-    pub fn drag_move(&self, w: &WebviewWindow) {
-        let (to, label) = match (&*lock(&self.drag), w.cursor_position()) {
-            (Some(d), Ok(c)) => (((c.x - d.grab.0).round() as i32, (c.y - d.grab.1).round() as i32), d.label.clone()),
+    pub fn drag_move(&self, w: &Webview) {
+        let (to, label) = match (&*lock(&self.drag), self.pointer(w)) {
+            (Some(d), Some(c)) => (((c.0 - d.grab.0).round() as i32, (c.1 - d.grab.1).round() as i32), d.label.clone()),
             _ => return,
         };
         {
@@ -393,9 +522,9 @@ impl Desk {
     }
 
     /// Where the desktop moved a window to. Returns whether that was news.
-    pub fn moved(&self, w: &WebviewWindow, to: Spot) -> bool {
+    pub fn moved(&self, w: &Webview, to: Spot) -> bool {
         let app = w.app_handle();
-        let Some(shell) = app.get_webview_window(SHELL).filter(|_| desktop_moves()) else { return false };
+        let Some(shell) = app.get_webview(SHELL).filter(|_| desktop_moves() && !staged()) else { return false };
         let fit = self.fit(&shell);
         let mut places = lock(&self.places);
         if w.label() == SHELL {
@@ -409,8 +538,8 @@ impl Desk {
         drop(places); // moving a panel tells us so at once, on this same thread
         // the docked panels follow the shell; nothing moves the window the desktop is moving
         for (label, (x, y)) in spots.into_iter().filter(|s| w.label() == SHELL && s.0 != SHELL) {
-            if let Some(p) = app.get_webview_window(&label) {
-                let _ = p.set_position(PhysicalPosition::new(x, y));
+            if let Some(p) = app.get_webview(&label) {
+                put_at(&p, (x, y));
             }
         }
         true
@@ -425,6 +554,21 @@ fn desktop_moves() -> bool {
 fn nudge(spans: impl Iterator<Item = (i32, i32)>, lo: i32, hi: i32) -> i32 {
     let (a, b) = spans.fold((i32::MAX, i32::MIN), |(a, b), (x, y)| (a.min(x), b.max(y)));
     (hi - b).min(0).max(lo - a)
+}
+
+/// Moves a piece: its own window, or itself on the stage.
+fn put_at(w: &Webview, (x, y): Spot) {
+    let to = PhysicalPosition::new(x, y);
+    let _ = if on_stage(w.label()) { w.set_position(to) } else { w.window().set_position(to) };
+}
+
+/// A piece of the stage.
+fn page(label: &str) -> WebviewBuilder<tauri::Wry> {
+    let mut page = WebviewBuilder::new(label, WebviewUrl::App(format!("{label}.html").into())).transparent(true);
+    if let Some(dir) = std::env::var_os("HOMESCAR_DATA") {
+        page = page.data_directory(std::path::Path::new(&dir).join("webview"));
+    }
+    page
 }
 
 fn window<'a>(app: &'a AppHandle, label: &str, title: &str, size: (f64, f64), zoom: f64) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
@@ -454,7 +598,7 @@ fn on_screen(app: &AppHandle, at: Spot, size: (f64, f64), scale: f64) -> bool {
 
 /// Cut the window to these rows of `[x, y, width, height]`, in real pixels.
 #[cfg(windows)]
-fn cut(w: &WebviewWindow, rows: &[[i32; 4]], _zoom: f64) -> Result<(), String> {
+fn cut(w: &Webview, rows: &[[i32; 4]], _zoom: f64) -> Result<(), String> {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{ExtCreateRegion, SetWindowRgn, RDH_RECTANGLES, RGNDATA, RGNDATAHEADER};
     let rects: Vec<RECT> =
@@ -470,7 +614,7 @@ fn cut(w: &WebviewWindow, rows: &[[i32; 4]], _zoom: f64) -> Result<(), String> {
         nRgnSize: 0,
         rcBound: RECT { left: 0, top: 0, right: i16::MAX as i32, bottom: i16::MAX as i32 },
     };
-    let hwnd = w.hwnd().map_err(|e| e.to_string())?;
+    let hwnd = w.window().hwnd().map_err(|e| e.to_string())?;
     // SAFETY: `data` is at least `bytes` long and holds one header and then `rects`.
     // SetWindowRgn takes the region over, so it isn't freed here.
     unsafe {
@@ -487,14 +631,52 @@ fn cut(w: &WebviewWindow, rows: &[[i32; 4]], _zoom: f64) -> Result<(), String> {
 
 /// Linux only needs to know where clicks count: what is drawn there is already see-through.
 #[cfg(target_os = "linux")]
-fn cut(w: &WebviewWindow, rows: &[[i32; 4]], zoom: f64) -> Result<(), String> {
+fn cut(w: &Webview, rows: &[[i32; 4]], zoom: f64) -> Result<(), String> {
+    let w = w.window();
+    let rows = in_gtk(rows, w.scale_factor().unwrap_or(1.0), zoom);
+    w.gtk_window().map(|g| shape(&g, &rows)).map_err(|e| e.to_string())
+}
+
+/// Real pixels of a page to GTK's: a zoomed page on Linux still counts in pixels of the usual size.
+fn in_gtk(rows: &[[i32; 4]], scale: f64, zoom: f64) -> Vec<[i32; 4]> {
+    let px = |v: i32| (v as f64 * zoom / scale).round() as i32;
+    rows.iter().map(|r| [px(r[0]), px(r[1]), px(r[2]), px(r[3]).max(1)]).collect()
+}
+
+#[cfg(target_os = "linux")]
+fn shape(g: &gtk::ApplicationWindow, rows: &[[i32; 4]]) {
     use gtk::prelude::WidgetExt;
-    let s = w.scale_factor().unwrap_or(1.0) / zoom;
-    let px = |v: i32| (v as f64 / s).round() as i32;
-    let rects: Vec<_> = rows.iter().map(|r| gtk::cairo::RectangleInt::new(px(r[0]), px(r[1]), px(r[2]), px(r[3]).max(1))).collect();
-    let window = w.gtk_window().map_err(|e| e.to_string())?;
-    window.input_shape_combine_region(Some(&gtk::cairo::Region::create_rectangles(&rects)));
-    Ok(())
+    let rects: Vec<_> = rows.iter().map(|r| gtk::cairo::RectangleInt::new(r[0], r[1], r[2], r[3])).collect();
+    g.input_shape_combine_region(Some(&gtk::cairo::Region::create_rectangles(&rects)));
+}
+
+#[cfg(target_os = "linux")]
+fn take_clicks(stage: &tauri::Window, rows: Vec<[i32; 4]>) {
+    let s = stage.clone();
+    let _ = stage.run_on_main_thread(move || {
+        if let Ok(g) = s.gtk_window() {
+            shape(&g, &rows);
+        }
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn take_clicks(_: &tauri::Window, _: Vec<[i32; 4]>) {}
+
+/// The pointer from the stage's corner, in real pixels. GDK knows it on Wayland too, while it's over us.
+#[cfg(target_os = "linux")]
+fn stage_pointer(app: &AppHandle) -> Option<(f64, f64)> {
+    use gtk::{gdk::prelude::SeatExt, prelude::WidgetExt};
+    let stage = app.get_window(STAGE)?;
+    let scale = stage.scale_factor().ok()?;
+    let g = stage.gtk_window().ok()?.window()?;
+    let (_, x, y, _) = g.device_position_double(&g.display().default_seat()?.pointer()?);
+    Some((x * scale, y * scale))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn stage_pointer(_: &AppHandle) -> Option<(f64, f64)> {
+    None
 }
 
 #[cfg(test)]

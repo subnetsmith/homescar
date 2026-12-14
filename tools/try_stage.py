@@ -49,10 +49,10 @@ def takes_click(x, y):
     """Is there a window under this point that would get the click, or does it go to the desktop?"""
     run("xdotool", "mousemove", str(x), str(y))
     time.sleep(0.2)
-    got = subprocess.run(["xdotool", "getmouse", "--shell"], capture_output=True, text=True)
+    got = subprocess.run(["xdotool", "getmouselocation", "--shell"], capture_output=True, text=True)
     found = re.search(r"WINDOW=(\d+)", got.stdout)
     if not found:
-        print("getmouse:", got.returncode, got.stdout, got.stderr, flush=True)
+        print("getmouselocation:", got.returncode, got.stdout, got.stderr, flush=True)
         return None
     return int(found[1]) != root
 

@@ -48,7 +48,7 @@ jobs:
       - name: And the one window COSMIC gets
         if: runner.os == 'Linux'
         timeout-minutes: 8
-        run: dbus-run-session -- python3 tools/try_stage.py "out/${{ matrix.as }}"
+        run: python3 -m pip install -q python-xlib && dbus-run-session -- python3 tools/try_stage.py "out/${{ matrix.as }}"
       - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with: { name: linux-check, path: check/, if-no-files-found: ignore }

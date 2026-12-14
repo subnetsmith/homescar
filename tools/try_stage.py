@@ -72,7 +72,15 @@ def whose(x, y):
     time.sleep(1)
     ear.terminate()
     heard = "ButtonPress" in ear.communicate(timeout=10)[0]
-    return {"over": over, "desktop got the click": heard}
+    return {"over": over, "desktop got the click": heard, "takes clicks in": click_area(over[0][0]) if over else None}
+
+
+def click_area(wid):
+    """The rectangles a window takes clicks in, as the X server has them."""
+    from Xlib import display
+    from Xlib.ext import shape
+    w = display.Display().create_resource_object("window", int(wid, 16))
+    return [(r.x, r.y, r.width, r.height) for r in w.shape_get_rectangles(shape.SK.Input).rectangles]
 
 
 def at(spot, x, y):

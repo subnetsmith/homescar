@@ -46,10 +46,12 @@ function cutBox(box) {
 
 // A thing is cut round its own edge, and its shadow's, so clicks beside it or through its handle get past.
 async function cutArt(box) {
-  const picture = new Image(), art = worn.art, s = window.devicePixelRatio, r = box.getBoundingClientRect();
+  const picture = new Image(), art = worn.art;
   picture.src = worn.art;
   await picture.decode();
   if (worn.art !== art) return;
+  // measured after the wait, so a cut started before a resize still uses the new size
+  const s = window.devicePixelRatio, r = box.getBoundingClientRect();
   const flat = Object.assign(document.createElement("canvas"), { width: Math.round(innerWidth * s), height: Math.round(innerHeight * s) }), g = flat.getContext("2d");
   Object.assign(g, { shadowColor: "#000", shadowBlur: 7 * s, shadowOffsetY: 2 * s });
   g.drawImage(picture, r.left * s, r.top * s, r.width * s, r.height * s);
@@ -61,6 +63,14 @@ export async function settle(box) {
   let look, size;
   const fit = () => { [look, size] = [worn.look, worn.size]; return worn.art ? cutArt(box) : cutBox(box); };
   await dress(() => { if (drawn && (look !== worn.look || size !== worn.size)) fit(); });
+  // On COSMIC's one window a piece can be cut while it still has the whole screen's size, so cut again when it changes,
+  // even if that happens while the first cut is being made.
+  // A film filling the screen keeps its own cut.
+  let resized;
+  addEventListener("resize", () => {
+    clearTimeout(resized);
+    resized = setTimeout(() => { if (!document.documentElement.classList.contains("cinema")) fit(); }, 100);
+  });
   // On Linux a window has no size until it is shown. It is see-through until it's drawn on, so it can be shown first.
   if (innerWidth < 2) {
     await invoke("ready");
@@ -69,13 +79,6 @@ export async function settle(box) {
   await fit();
   await invoke("ready");
   drawn = true;
-  // On COSMIC's one window a piece can be cut while it still has the whole screen's size, so cut again when it changes.
-  // A film filling the screen keeps its own cut.
-  let resized;
-  addEventListener("resize", () => {
-    clearTimeout(resized);
-    resized = setTimeout(() => { if (!document.documentElement.classList.contains("cinema")) fit(); }, 100);
-  });
   const again = () => {
     matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => { fit(); again(); }, { once: true });
   };

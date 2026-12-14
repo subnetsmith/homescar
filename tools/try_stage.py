@@ -57,6 +57,15 @@ def takes_click(x, y):
     return int(found[1]) != root
 
 
+def whose(x, y):
+    """The window under a point, by name, and its place."""
+    got = subprocess.run(["xdotool", "mousemove", str(x), str(y), "getmouselocation", "--shell"], capture_output=True, text=True).stdout
+    wid = re.search(r"WINDOW=(\d+)", got)[1]
+    name = subprocess.run(["xdotool", "getwindowname", wid], capture_output=True, text=True).stdout.strip()
+    info = subprocess.run(["xwininfo", "-id", wid], capture_output=True, text=True).stdout
+    return wid, name, " ".join(re.findall(r"(?:Absolute upper-left [XY]|Width|Height|Map State):\s+\S+", info))
+
+
 def at(spot, x, y):
     return spot[0] + x, spot[1] + y
 
@@ -92,7 +101,7 @@ try:
     check("the queue is drawn docked under it", drawn(*at(QUEUE, 100, 66)))
     check("the shell takes clicks", takes_click(*at(SHELL, 160, 180)))
     check("the queue takes clicks", takes_click(*at(QUEUE, 110, 76)))
-    check("an empty part of the screen doesn't", takes_click(1400, 800) is False)
+    check("an empty part of the screen doesn't", takes_click(1400, 800) is False, whose(1400, 800))
     check("nor does the empty part beside the shell", takes_click(*at(SHELL, 600, 40)) is False)
 
     run("xdotool", "mousemove", *map(str, at(SHELL, 200, 180)))

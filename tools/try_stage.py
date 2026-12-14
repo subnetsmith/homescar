@@ -58,16 +58,21 @@ def takes_click(x, y):
 
 
 def whose(x, y):
-    """The window under a point, by name, and its place."""
-    try:
-        run("xdotool", "mousemove", str(x), str(y))
-        got = subprocess.run(["xdotool", "getmouselocation", "--shell"], capture_output=True, text=True, timeout=10).stdout
-        wid = re.search(r"WINDOW=(\d+)", got)[1]
-        tree = subprocess.run(["xwininfo", "-children", "-id", wid], capture_output=True, text=True, timeout=10).stdout
-        info = subprocess.run(["xwininfo", "-id", wid], capture_output=True, text=True, timeout=10).stdout
-        return wid, " ".join(re.findall(r"(?:Window id: .*|Absolute upper-left [XY]|Width|Height|Map State):\s*\S+.*", info))[:300], tree[:400]
-    except Exception as e:
-        return "whose failed", repr(e)
+    """Every shown top window over a point (xwininfo can't see input shapes), and whether a real click there reaches the desktop."""
+    over = []
+    for wid in re.findall(r"^\s+(0x[0-9a-f]+)", run("xwininfo", "-root", "-children"), re.M):
+        info = run("xwininfo", "-id", wid)
+        g = [int(re.search(p, info)[1]) for p in (r"left X:\s+(-?\d+)", r"left Y:\s+(-?\d+)", r"Width: (\d+)", r"Height: (\d+)")]
+        if "IsViewable" in info and g[0] <= x < g[0] + g[2] and g[1] <= y < g[1] + g[3]:
+            over.append((wid, re.search(r'Window id: \S+ (.*)', info)[1], g, run("xprop", "-id", wid, "WM_CLASS").strip()))
+    # xev on the root only hears the press if no window took it
+    ear = subprocess.Popen(["xev", "-root", "-event", "button"], stdout=subprocess.PIPE, text=True)
+    time.sleep(1)
+    run("xdotool", "mousemove", str(x), str(y), "click", "1")
+    time.sleep(1)
+    ear.terminate()
+    heard = "ButtonPress" in ear.communicate(timeout=10)[0]
+    return {"over": over, "desktop got the click": heard}
 
 
 def at(spot, x, y):

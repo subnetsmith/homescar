@@ -97,6 +97,24 @@ const hear = (state) => {
   sleepLeft.textContent = asleep(now) || "Fades the music out, then pauses it (Z).";
 };
 
+// Homescar only goes online when you ask it to, here.
+const updateSays = el("p", { className: "dim", textContent: "Homescar only goes online when you press this. Your music, folders and settings stay as they are." });
+const updater = el("button", { className: "key", textContent: "Look for a new version" });
+updater.onclick = async () => {
+  const install = updater.dataset.found === "yes";
+  updater.disabled = true;
+  updateSays.textContent = install ? "Fetching it. Homescar starts again by itself when it's in." : "Looking on GitHub...";
+  try {
+    const [have, found] = await invoke("update", { install });
+    updater.dataset.found = found ? "yes" : "";
+    updater.textContent = found ? "Get it and restart" : "Look for a new version";
+    updateSays.textContent = found ? `Homescar ${found} is out. You have ${have}.` : `You have the newest Homescar, ${have}.`;
+  } catch (e) {
+    updateSays.textContent = `${e}`;
+  }
+  updater.disabled = false;
+};
+
 const clicks = (v) => change({ clicks: Math.round(v * 100) });
 const clicking = slider("How loud they are", "seek", clicks, clicks);
 clicking.put((settings.clicks ?? 60) / 100);
@@ -109,7 +127,8 @@ well.append(el("div", { className: "settings" },
   el("h1", { textContent: "Sounds of the player" }), el("p", { className: "dim", textContent: "Keys click, tape clunks, the television warms up. The plain players are silent." }),
   tick("clicks_off", "Mute them"), el("label", { className: "tick" }, "How loud", clicking),
   el("h1", { textContent: "Overlay" }), el("p", { className: "dim", textContent: "A small player that stays over your other windows." }),
-  overlay, tick("overlay_through", "Let clicks go through it"), el("label", { className: "tick" }, "See-through", clearness)));
+  overlay, tick("overlay_through", "Let clicks go through it"), el("label", { className: "tick" }, "See-through", clearness),
+  el("h1", { textContent: "Updates" }), el("div", { className: "keys" }, updater), updateSays));
 show();
 
 draggable(piece);

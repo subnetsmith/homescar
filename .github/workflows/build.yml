@@ -29,10 +29,17 @@ jobs:
             target
           key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --locked
-      - run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundle }}
+      # signed, so the copies people already have can trust the update (no key on pull requests from forks: no signature)
+      - shell: bash
+        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundle }} ${TAURI_SIGNING_PRIVATE_KEY:+--config '{"bundle":{"createUpdaterArtifacts":true}}'}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Name it
         shell: bash
-        run: mkdir out && cp target/release/bundle/${{ matrix.bundle }}/${{ matrix.file }} out/${{ matrix.as }}
+        run: |
+          mkdir out && cp target/release/bundle/${{ matrix.bundle }}/${{ matrix.file }} out/${{ matrix.as }}
+          for s in target/release/bundle/${{ matrix.bundle }}/${{ matrix.file }}.sig; do [ -f "$s" ] && cp "$s" "out/${{ matrix.as }}.sig"; done; ls out
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.as }}", path: out/ }
       - name: Use the finished app like a person would
@@ -50,5 +57,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: out, pattern: Homescar_*, merge-multiple: true }
+      - name: Tell the copies people have about it
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          jq -n --arg v "${GITHUB_REF_NAME#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg base "$base" \
+            --rawfile win out/Homescar_x64-setup.exe.sig --rawfile lin out/Homescar_amd64.AppImage.sig \
+            '{version: $v, pub_date: $date, platforms: {"windows-x86_64": {signature: $win, url: "\($base)/Homescar_x64-setup.exe"}, "linux-x86_64": {signature: $lin, url: "\($base)/Homescar_amd64.AppImage"}}}' > out/latest.json
+          cat out/latest.json
       - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Homescar ${GITHUB_REF_NAME#v}" --generate-notes
         env: { GH_TOKEN: "${{ github.token }}" }

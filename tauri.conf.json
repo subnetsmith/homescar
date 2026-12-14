@@ -20,5 +20,12 @@
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "resources": ["CREDITS.md"],
     "windows": { "nsis": { "installMode": "currentUser" } }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFMTY2RTA4QjlCMzE3MkMKUldRc0Y3TzVDRzRXTGpEd2Mvd1VHdFBtMS9SSnRqNHJQYkVHY1pxRWd5L0t0VkFQQi9JT0t2QWMK",
+      "endpoints": ["https://github.com/subnetsmith/homescar/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

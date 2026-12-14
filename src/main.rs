@@ -12,7 +12,7 @@ mod sleep;
 
 use desk::{Desk, Places};
 use engine::{Engine, Source};
-use library::{Folder, Library, Res, Track};
+use library::{oops, Folder, Library, Res, Track};
 use playlists::Playlist;
 use queue::{Entry, Queue, Repeat};
 use serde::{Deserialize, Serialize};
@@ -717,6 +717,22 @@ fn fill(app: AppHandle, me: Me, on: bool) {
     me.desk.fill(&app, on);
 }
 
+/// Is there a newer Homescar on GitHub? With `install`, fetch it, check its signature, put it in place and start again.
+/// Gives back the version you have and the newer one, if there is one.
+#[tauri::command]
+async fn update(app: AppHandle, me: Me<'_>, install: bool) -> Res<(String, Option<String>)> {
+    use tauri_plugin_updater::UpdaterExt;
+    let have = app.package_info().version.to_string();
+    let found = app.updater().map_err(oops)?.check().await.map_err(|e| format!("couldn't reach GitHub: {e}"))?;
+    let Some(new) = found else { return Ok((have, None)) };
+    if install {
+        me.save();
+        new.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("the new version didn't go in: {e}"))?;
+        app.restart();
+    }
+    Ok((have, Some(new.version)))
+}
+
 #[tauri::command]
 fn minimise(app: AppHandle) {
     if let Some(w) = app.get_webview_window(desk::SHELL) {
@@ -826,6 +842,7 @@ fn main() {
     }
     let app = app
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("cover", |ctx, request, reply| {
             let me = ctx.app_handle().state::<Arc<App>>().inner().clone();
             let id = request.uri().path().trim_start_matches('/').parse::<i64>();
@@ -893,7 +910,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             now, frame, toggle, click, step, seek, sleep, set_volume, mute, set_shuffle, set_repeat, play_tracks, enqueue, queue, queue_jump, queue_remove,
             queue_move, queue_clear, queue_unclear, tracks, folders, playlists, playlist_new, playlist_add, playlist_order,
-            playlist_rename, playlist_delete, playlist_open, settings, change, add_folder, remove_folder, rescan, cut, ready, broken, panel, reveal, drag, fill, minimise, quit
+            playlist_rename, playlist_delete, playlist_open, settings, change, add_folder, remove_folder, rescan, cut, ready, broken, panel, reveal, drag, fill, update, minimise, quit
         ])
         .build(tauri::generate_context!());
     match app {

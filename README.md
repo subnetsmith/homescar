@@ -83,7 +83,8 @@ borderless mode there.
 - Hides the songs on a drive you unplug, and brings them back when you plug it in.
 - Remembers your queue, your place in the song and where everything sat.
 
-It only reads your music files, it never changes them. It doesn't go online.
+It only reads your music files, it never changes them. It only goes online when you press
+*Look for a new version* in Settings.
 
 ## Install
 
@@ -92,6 +93,10 @@ Download it from [Releases](https://github.com/subnetsmith/homescar/releases).
 - **Windows 10 or 11:** run `Homescar_x64-setup.exe`. It isn't signed, so Windows may warn you: choose
   *More info*, then *Run anyway*. No admin rights needed.
 - **Linux:** make `Homescar_amd64.AppImage` executable and run it. It needs a desktop with X11 or XWayland.
+
+**Updating:** from 0.1.2 on, Settings → Updates → *Look for a new version* fetches the next one, checks
+it was signed by this project, puts it in place and starts Homescar again. Your music, folders and
+settings stay as they are.
 
 ## Build it yourself
 

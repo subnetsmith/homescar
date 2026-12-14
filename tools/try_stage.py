@@ -49,7 +49,12 @@ def takes_click(x, y):
     """Is there a window under this point that would get the click, or does it go to the desktop?"""
     run("xdotool", "mousemove", str(x), str(y))
     time.sleep(0.2)
-    return int(re.search(r"window:(\d+)", run("xdotool", "getmouse"))[1]) != root
+    got = subprocess.run(["xdotool", "getmouse", "--shell"], capture_output=True, text=True)
+    found = re.search(r"WINDOW=(\d+)", got.stdout)
+    if not found:
+        print("getmouse:", got.returncode, got.stdout, got.stderr, flush=True)
+        return None
+    return int(found[1]) != root
 
 
 def at(spot, x, y):
@@ -87,8 +92,8 @@ try:
     check("the queue is drawn docked under it", drawn(*at(QUEUE, 100, 66)))
     check("the shell takes clicks", takes_click(*at(SHELL, 160, 180)))
     check("the queue takes clicks", takes_click(*at(QUEUE, 110, 76)))
-    check("an empty part of the screen doesn't", not takes_click(1400, 800))
-    check("nor does the empty part beside the shell", not takes_click(*at(SHELL, 600, 40)))
+    check("an empty part of the screen doesn't", takes_click(1400, 800) is False)
+    check("nor does the empty part beside the shell", takes_click(*at(SHELL, 600, 40)) is False)
 
     run("xdotool", "mousemove", *map(str, at(SHELL, 200, 180)))
     run("xdotool", "mousedown", "1")
@@ -108,14 +113,14 @@ try:
     QUEUE = (QUEUE[0] + 40, QUEUE[1] + 30)
     SHELL = (SHELL[0] + 40, SHELL[1] + 30)
     check("the queue comes along", drawn(*at(QUEUE, 100, 66)) and takes_click(*at(QUEUE, 110, 76)))
-    check("and clicks follow them", takes_click(*at(SHELL, 160, 180)) and not takes_click(SHELL[0] - 30, SHELL[1] + 150))
+    check("and clicks follow them", takes_click(*at(SHELL, 160, 180)) and takes_click(SHELL[0] - 30, SHELL[1] + 150) is False)
 
     run("xdotool", "mousemove", *map(str, at(SHELL, 214, 48)))
     run("xdotool", "click", "1")
     time.sleep(2)
     run("import", "-window", "root", str(out / "2 queue put away.png"))
     check("putting the queue away hides it", not drawn(*at(QUEUE, 100, 66)))
-    check("and clicks go through where it was", not takes_click(*at(QUEUE, 110, 76)))
+    check("and clicks go through where it was", takes_click(*at(QUEUE, 110, 76)) is False)
 finally:
     homescar.terminate()
     homescar.wait(10)

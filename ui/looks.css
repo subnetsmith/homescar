@@ -174,7 +174,7 @@ html[data-look="simple"].overlay .title { font-size: 15px; font-weight: normal; 
 
 .part { display: none; position: absolute; pointer-events: none; }
 html[data-look].shell .reel { display: none; position: absolute; pointer-events: none; object-fit: contain; background: #000; }
-html[data-look].shell .key.fill { display: none; }
+html[data-look].shell .key:is(.fill, .knob) { display: none; }
 
 /* ---- things: a picture of something real, with its moving parts laid over it ----
    --x --y is the middle of a part on the picture, --w --h its size. --beat is how loud it is now (0 to 1), --loud the volume,
@@ -299,6 +299,11 @@ html[data-look="tape"].shell #piece { color: #22242a;
   &.off .p3 { opacity: 0; }
   .p4 { display: block; --x: 70; --y: 178; --w: 70; --h: 10; font: italic 900 9px/10px "Arial Black", Arial, sans-serif; letter-spacing: .06em; }
   .p4::before { content: "HOMESCAR"; }
+  /* which side is up, over the B printed on the label */
+  .p5 { display: block; --x: 59; --y: 220.5; --w: 15; --h: 20; background: #a3a398; color: #3c3a38; font: 11px/12px Arial, sans-serif; text-align: center; }
+  .p5::before { content: "SIDE"; display: block; font-size: 5.5px; line-height: 7px; }
+  .p5::after { content: "A"; }
+  &.side-b .p5::after { content: "B"; }
   /* lighten only shows where it's darker than the light: in the holes of the grille */
   .wave { --x: 120.5; --y: 106.5; --w: 102; --h: 102; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); color: #96700a; mix-blend-mode: lighten; }
   .seek:not(.loud) { --x: 119; --y: 270.5; --w: 106; --h: 10; --line: 7px; --line-round: 0; --groove: rgba(0, 0, 0, .08); }
@@ -356,6 +361,14 @@ html[data-look="tv"].shell #piece { color: #cfcabd; --osd: "Cascadia Mono", Cons
   .p2 { display: block; --x: 85; --y: 50; --w: 66; --h: 14; font: 700 12px/14px var(--osd); color: #fff; text-shadow: 1px 1px 0 #000, 0 0 5px rgba(255, 255, 255, .5); }
   .p2::before { content: "PLAY \25B8"; }
   &.off .p2::before { content: "PAUSE"; }
+  /* the channel: its number, and the knob in the middle of the dial, one half of it for each way */
+  .p6.new { display: block; --x: 238; --y: 66; --w: 80; --h: 44; z-index: 3; font: 700 42px/44px var(--osd); text-align: right; color: #fff; text-shadow: 2px 2px 0 #000; animation: number 2.5s forwards; }
+  .p7 { display: block; --x: 236; --y: 292.5; --w: 26; --h: 26; border-radius: 50%; background: linear-gradient(#d8d4c8, #d8d4c8) 50% 2px / 2px 8px no-repeat, #262421; box-shadow: 0 0 0 1px #0c0a09, 0 2px 2px rgba(0, 0, 0, .6); rotate: calc(var(--channel, 0) * 30deg); transition: rotate .15s; }
+  .key.knob { display: grid; --y: 292.5; --w: 13; --h: 26; background: none; }
+  .key.knob svg { display: none; }
+  .key.knob:hover { background: rgba(255, 255, 255, .2); }
+  [data-do="down"] { --x: 229.5; border-radius: 13px 0 0 13px; }
+  [data-do="up"] { --x: 242.5; border-radius: 0 13px 13px 0; }
   :is(.title, .artist, .time) { font-family: var(--osd); color: #fff; text-shadow: 1px 1px 0 #000, 0 0 6px rgba(0, 0, 0, .9); }
   .title { --x: 165; --y: 171; --w: 218; --h: 18; font-size: 14px; font-weight: 700; }
   .artist { --x: 165; --y: 186; --w: 218; --h: 13; font-size: 10px; }
@@ -395,6 +408,7 @@ html[data-look="tv"].shell.cinema #piece { position: fixed; inset: 0; width: aut
   .fill { left: auto; right: 34px; top: 30px; --w: 30; --h: 30; --i: 20; transition: opacity .25s; }
   &.idle:not(.off) { cursor: none; :is(.title, .time, .seek, .key) { opacity: 0; transition: opacity .6s; } }
 }
+@keyframes number { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes static { 0% { background-position: 0 0; opacity: 1; } 70% { opacity: .85; } 100% { background-position: 130px 210px; opacity: 0; } }
 
 /* round scope: an instrument off a spacecraft, with the sound drawn round the globe behind its glass */
@@ -449,6 +463,9 @@ html[data-look="walkman"].shell #piece { color: #0f2026;
   .p2 { --y: 183.5; }
   .p4 { display: block; --x: 147; --y: 43; --w: 80; --h: 9; font: italic 900 8px/9px "Arial Black", Arial, sans-serif; letter-spacing: .08em; color: var(--light); text-align: center; }
   .p4::before { content: "HOMESCAR"; }
+  .p3 { display: block; --x: 182; --y: 134; --w: 50; --h: 11; rotate: 90deg; font: 700 9px/11px Arial, sans-serif; letter-spacing: .06em; color: #bfa94f; text-align: center; }
+  .p3::before { content: "SIDE A"; }
+  &.side-b .p3::before { content: "SIDE B"; }
   .title { --x: 147; --y: 267; --w: 152; --h: 17; font-size: 14px; font-weight: 700; text-shadow: 0 1px 0 rgba(255, 255, 255, .25); }
   .artist { --x: 147; --y: 282; --w: 152; --h: 13; font-size: 10.5px; text-shadow: 0 1px 0 rgba(255, 255, 255, .25); }
   .wave { --x: 147; --y: 297; --w: 152; --h: 12; opacity: .75; }
@@ -680,4 +697,4 @@ html[data-look="manga"].shell #piece { color: var(--ink); overflow: hidden;
   &.ending .p4 { --x: 240; }
 }
 @keyframes hit { 0% { opacity: 1; } 60% { opacity: .7; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .part, .part::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .part:not(.p6), .part::after { animation: none !important; } }

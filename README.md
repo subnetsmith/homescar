@@ -28,6 +28,9 @@ and keep. Everything can be drawn at 100, 125, 150 or 200%.
 The shells and things also sound like what they are: keys click, tape clunks, the television warms up. Settings has a
 volume for that, and a way to mute it. The plain players are silent.
 
+On the Old TV, changing channel changes album: turn the knob under the screen, or press Page Up and Page Down. On the
+Tape recorder and the Walkman, an album turns over to side B halfway through, without stopping the music.
+
 ## Using it
 
 Every button says what it does when you point at it. There are keys too:
@@ -37,6 +40,7 @@ Every button says what it does when you point at it. There are keys too:
 | Play or pause | Space |
 | Jump within a song | Left and Right |
 | Change song | Ctrl+Left and Ctrl+Right |
+| Next or previous album (Old TV) | Page Up and Page Down, or the right and left half of its knob |
 | Change the volume | Up and Down, or scroll over the player |
 | Mute | M, or the middle mouse button |
 | Open the library, queue, settings or overlay | L, Q, S and O |

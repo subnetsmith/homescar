@@ -103,13 +103,16 @@ struct Now {
     /// The sleep timer's choice, and seconds until it fades out.
     sleep: i32,
     sleep_left: f64,
+    /// One album is playing, and it's past halfway.
+    side_b: bool,
 }
 
 impl App {
     fn now(&self) -> Now {
-        let (uid, id, shuffle, repeat) = {
+        let (uid, id, shuffle, repeat, tape) = {
             let q = lock(&self.hub.queue);
-            (q.current, q.track(q.current), q.shuffle, q.repeat)
+            let tape: Vec<_> = if q.past_half() { q.entries.iter().map(|e| e.track).collect() } else { vec![] };
+            (q.current, q.track(q.current), q.shuffle, q.repeat, tape)
         };
         let sleep = *lock(&self.hub.sleep);
         Now {
@@ -124,6 +127,7 @@ impl App {
             trouble: None,
             sleep: sleep.chosen,
             sleep_left: sleep.left(Instant::now()).unwrap_or(0.0),
+            side_b: self.hub.library.one_album(tape),
         }
     }
 
@@ -461,6 +465,18 @@ fn play_tracks(app: AppHandle, me: Me, ids: Vec<i64>, start: usize) {
     };
     me.play(uid, 0.0);
     me.tell_queue(&app);
+}
+
+/// The television's channels are the albums: plays the next or the previous one, and says which number it is (0: there are none).
+#[tauri::command(async)]
+fn channel(app: AppHandle, me: Me, by: i64) -> Res<usize> {
+    let on = {
+        let q = lock(&me.hub.queue);
+        q.track(q.current)
+    };
+    let Some((number, ids)) = library::channel(&me.hub.library.tracks()?, on, by) else { return Ok(0) };
+    play_tracks(app, me, ids, 0);
+    Ok(number)
 }
 
 #[tauri::command]
@@ -908,8 +924,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            now, frame, toggle, click, step, seek, sleep, set_volume, mute, set_shuffle, set_repeat, play_tracks, enqueue, queue, queue_jump, queue_remove,
-            queue_move, queue_clear, queue_unclear, tracks, folders, playlists, playlist_new, playlist_add, playlist_order,
+            now, frame, toggle, click, step, seek, sleep, set_volume, mute, set_shuffle, set_repeat, play_tracks, channel, enqueue, queue, queue_jump,
+            queue_remove, queue_move, queue_clear, queue_unclear, tracks, folders, playlists, playlist_new, playlist_add, playlist_order,
             playlist_rename, playlist_delete, playlist_open, settings, change, add_folder, remove_folder, rescan, cut, ready, broken, panel, reveal, drag, fill, update, minimise, quit
         ])
         .build(tauri::generate_context!());

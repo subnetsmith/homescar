@@ -6,7 +6,7 @@ use lofty::picture::PictureType;
 use lofty::tag::{Accessor, ItemKey};
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
@@ -105,6 +105,13 @@ impl Library {
 
     pub fn track(&self, id: i64) -> Option<Track> {
         self.db().query_row(&format!("SELECT {COLUMNS} FROM tracks WHERE id = ?1"), [id], row).ok()
+    }
+
+    /// Are these all songs of one album? Songs without an album aren't.
+    pub fn one_album(&self, ids: impl IntoIterator<Item = i64>) -> bool {
+        let mut albums = ids.into_iter().map(|id| self.track(id).map(|t| album_of(&t)));
+        let Some(Some(first)) = albums.next() else { return false };
+        !first.0.is_empty() && albums.all(|a| a.as_ref() == Some(&first))
     }
 
     pub fn path(&self, id: i64) -> Option<PathBuf> {
@@ -232,8 +239,7 @@ impl Library {
 fn group(all: &mut [Track]) {
     let mut albums: HashMap<(String, String), Vec<usize>> = HashMap::new();
     for (i, t) in all.iter().enumerate() {
-        let dir = if t.album.is_empty() { String::new() } else { album_folder(Path::new(&t.path)) };
-        albums.entry((t.album.to_lowercase(), dir)).or_default().push(i);
+        albums.entry(album_of(t)).or_default().push(i);
     }
     for songs in albums.into_values() {
         let first = songs.iter().map(|&i| all[i].id).min().unwrap_or(0);
@@ -251,6 +257,24 @@ fn group(all: &mut [Track]) {
     all.sort_by_cached_key(|t| {
         (t.album.is_empty(), t.album_artist.to_lowercase(), t.year, t.album.to_lowercase(), t.group, t.disc, t.no, t.path.clone())
     });
+}
+
+/// What makes an album one album: its name, and the folder it's in.
+fn album_of(t: &Track) -> (String, String) {
+    let dir = if t.album.is_empty() { String::new() } else { album_folder(Path::new(&t.path)) };
+    (t.album.to_lowercase(), dir)
+}
+
+/// The album after (or before) the one `on` is in, going round at the ends: its number from 1, and its songs.
+/// `all` is in shelf order, so this is the order the library shows.
+pub fn channel(all: &[Track], on: Option<i64>, by: i64) -> Option<(usize, Vec<i64>)> {
+    let mut seen = HashSet::new();
+    let albums: Vec<i64> = all.iter().map(|t| t.group).filter(|g| seen.insert(*g)).collect();
+    let here = all.iter().find(|t| Some(t.id) == on).and_then(|t| albums.iter().position(|g| *g == t.group));
+    // from nowhere, forwards is the first and back is the last
+    let from = here.map_or(if by > 0 { -1 } else { 0 }, |i| i as i64);
+    let to = (from + by.signum()).checked_rem_euclid(albums.len() as i64)? as usize;
+    Some((to + 1, all.iter().filter(|t| t.group == albums[to]).map(|t| t.id).collect()))
 }
 
 fn album_folder(song: &Path) -> String {
@@ -359,6 +383,16 @@ mod tests {
             [("Doom", "m/food/CD 2/2"), ("Doom", "m/food/CD1/1"), ("Someone", "m/other/1"), ("Various artists", "m/mix/1"), ("Various artists", "m/mix/2"), ("Z", "m/loose")]
         );
         assert_eq!(all.iter().map(|t| t.group).collect::<Vec<_>>(), [1, 1, 3, 4, 4, 6]);
+
+        // the television's channels are those albums
+        assert_eq!(channel(&all, Some(1), 1), Some((2, vec![3])));
+        assert_eq!(channel(&all, Some(5), -1), Some((2, vec![3])));
+        assert_eq!(channel(&all, Some(3), 1), Some((3, vec![4, 5])), "from the album's first song");
+        assert_eq!(channel(&all, Some(6), 1), Some((1, vec![2, 1])), "round at the end");
+        assert_eq!(channel(&all, Some(2), -1), Some((4, vec![6])), "and at the start");
+        assert_eq!(channel(&all, None, 1), Some((1, vec![2, 1])));
+        assert_eq!(channel(&all, None, -1), Some((4, vec![6])));
+        assert_eq!(channel(&[], Some(1), 1), None);
     }
 
     /// New songs appear, an unplugged folder hides its songs, and they come back with the same numbers.

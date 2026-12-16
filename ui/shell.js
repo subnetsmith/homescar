@@ -80,6 +80,31 @@ addEventListener("keydown", (e) => {
   else if (big && "lqsog".includes(e.key.toLowerCase())) e.stopImmediatePropagation();
 });
 
+// The television's channels are the albums. Its knob and Page Up and Down change them, and the number comes up on the screen.
+let number = part(6);
+async function channel(by) {
+  const n = await invoke("channel", { by });
+  if (!n) return;
+  const c = part(6);
+  c.textContent = n;
+  c.classList.add("new");
+  number.replaceWith(c);
+  number = c;
+  piece.style.setProperty("--channel", n);
+}
+const knob = [["down", "Previous album (Page Down)", "prev", -1], ["up", "Next album (Page Up)", "next", 1]].map(([name, label, shape, by]) => {
+  const b = key(label, shape, () => channel(by));
+  b.className = "key knob";
+  b.dataset.do = name;
+  return b;
+});
+addEventListener("keydown", (e) => {
+  const by = { PageUp: 1, PageDown: -1 }[e.key];
+  if (!by || worn.look !== "tv" || e.repeat || e.ctrlKey || e.altKey || e.target.matches("input")) return;
+  e.preventDefault();
+  channel(by);
+});
+
 function roll() {
   // shortcut: the app has no video player on Linux, and asking WebKit for one there stops the page. Needs GStreamer in the AppImage.
   const t = now?.track, id = worn.look === "tv" && !navigator.userAgent.includes("Linux") && /^(MP4|M4V)\b/.test(t?.kind ?? "") ? t.id : 0;
@@ -98,9 +123,9 @@ function roll() {
   else reel.playbackRate = 1 + Math.max(-.08, Math.min(.08, behind));
 }
 
-piece.append(...[1, 2, 3, 4].map(part), wave, reel, fill, flash, el("div", { className: "strip" }, ...toggles, el("span", { className: "gap" }), min, shut),
+piece.append(...[1, 2, 3, 4].map(part), wave, reel, fill, flash, number, el("div", { className: "strip" }, ...toggles, el("span", { className: "gap" }), min, shut),
   p.cover, el("div", { className: "names" }, p.title, p.artist), el("div", { className: "line" }, p.passed, p.seek, p.rest),
-  el("div", { className: "buttons" }, p.prev, p.play, p.next), el("div", { className: "volume" }, hush, loud), notice);
+  el("div", { className: "buttons" }, p.prev, p.play, p.next, part(7), ...knob), el("div", { className: "volume" }, hush, loud), notice);
 draggable(piece, (e) => !big && !e.target.closest("button, input"));
 
 const ease = (from, to, dt, ms) => Math.abs(to - from) < .002 ? to : from + (to - from) * (1 - Math.exp(-dt / ms));
@@ -162,8 +187,11 @@ const DRAW = { scope, laptop: blocks, limpet: through(.33, .44), abalone: throug
 // ---- keeping up with the player ----
 
 function hear(state) {
+  // halfway through an album a tape is turned over
+  const turned = now && (worn.look === "tape" || worn.look === "walkman") && state.side_b !== now.side_b;
   // a song that ends by itself runs into the next one without a clunk
-  if (!ranOn && now && state.track && state.uid !== now.uid) click("next");
+  if (turned) click("go");
+  else if (!ranOn && now && state.track && state.uid !== now.uid) click("next");
   else if (!ranOn && now && state.playing !== now.playing) click("go");
   ranOn = false;
   // a fresh one, so whatever it does happens again
@@ -174,6 +202,7 @@ function hear(state) {
     flash = f;
   }
   now = state;
+  piece.classList.toggle("side-b", state.side_b);
   if (state.trouble) { notice.textContent = state.trouble; clearTimeout(trouble); trouble = setTimeout(() => (notice.textContent = ""), 5000); }
   p.hear(state);
   if (!loud.holding && performance.now() - volumeTold > 250) volume = state.volume;

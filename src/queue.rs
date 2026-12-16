@@ -40,6 +40,11 @@ impl Queue {
         self.at(uid).map(|i| self.entries[i].track)
     }
 
+    /// Past the middle song, by count: where a tape would be on its other side.
+    pub fn past_half(&self) -> bool {
+        self.at(self.current).is_some_and(|i| i * 2 >= self.entries.len())
+    }
+
     fn make(&mut self, tracks: &[i64]) -> Vec<Entry> {
         tracks
             .iter()
@@ -200,6 +205,16 @@ mod tests {
         q.replace(&[7], 0);
         assert_eq!(q.remove(q.current), Some(0));
         assert_eq!(q.skip(0, 1), None);
+    }
+
+    #[test]
+    fn a_tape_turns_over_halfway() {
+        let sides = |n: i64| {
+            let mut q = Queue::default();
+            (0..n as usize).map(|i| { q.replace(&(0..n).collect::<Vec<_>>(), i); if q.past_half() { 'B' } else { 'A' } }).collect::<String>()
+        };
+        assert_eq!([1, 2, 5, 6].map(sides), ["A", "AB", "AAABB", "AAABBB"]);
+        assert!(!Queue::default().past_half());
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod engine;
 mod library;
 mod opus;
 mod playlists;
+mod plays;
 mod queue;
 mod resample;
 mod settings;
@@ -14,6 +15,7 @@ use desk::{Desk, Places};
 use engine::{Engine, Source};
 use library::{oops, Folder, Library, Res, Track};
 use playlists::Playlist;
+use plays::{Listen, Plays};
 use queue::{Entry, Queue, Repeat};
 use serde::{Deserialize, Serialize};
 use settings::Settings;
@@ -288,13 +290,23 @@ impl App {
     }
 }
 
-/// Follows the engine: moves the marker along the queue as songs change, and saves now and then.
+/// A play to count, if there is one.
+fn count(me: &App, app: &AppHandle, played: Option<i64>) {
+    let Some(track) = played else { return };
+    match me.hub.library.played(track) {
+        Ok(()) => drop(app.emit("played", ())),
+        Err(e) => eprintln!("couldn't count it: {e}"),
+    }
+}
+
+/// Follows the engine: moves the marker along the queue as songs change, counts plays, and saves now and then.
 fn follow(me: Arc<App>, app: AppHandle) {
     let (mut last, mut shown, mut minutes) = (0, 0, None);
+    let mut listen = Listen::default();
     let mut saved = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(60));
-        let uid = me.engine.now().0;
+        let ((uid, at), jumps) = (me.engine.now(), me.engine.jumps());
         if uid != last {
             // when someone chose it, it's the current one already
             let by_itself = if uid != 0 {
@@ -302,6 +314,9 @@ fn follow(me: Arc<App>, app: AppHandle) {
             } else {
                 !me.engine.paused()
             };
+            count(&me, &app, listen.over(by_itself));
+            let track = lock(&me.hub.queue).track(uid).and_then(|t| me.hub.library.track(t));
+            listen = track.map_or_else(Listen::default, |t| Listen::new(t.id, t.secs, at, jumps));
             if by_itself && lock(&me.hub.sleep).chosen == Sleep::SONG {
                 // the end of the song: paused at the start of the next one
                 me.set_sleep(Sleep::default());
@@ -327,6 +342,8 @@ fn follow(me: Arc<App>, app: AppHandle) {
             }
             last = uid;
             me.tell(&app);
+        } else {
+            count(&me, &app, listen.hear(at, jumps));
         }
         let current = lock(&me.hub.queue).current;
         if current != shown {
@@ -558,6 +575,12 @@ fn folders(me: Me) -> Res<Vec<Folder>> {
 #[tauri::command(async)]
 fn playlists(me: Me) -> Res<Vec<Playlist>> {
     me.hub.library.playlists()
+}
+
+/// The lists that fill themselves: the songs played most, with how often, and the newest ones.
+#[tauri::command(async)]
+fn filled(me: Me) -> Res<(Plays, Vec<i64>)> {
+    Ok((me.hub.library.most_played()?, me.hub.library.recently_added()?))
 }
 
 #[tauri::command(async)]
@@ -925,7 +948,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             now, frame, toggle, click, step, seek, sleep, set_volume, mute, set_shuffle, set_repeat, play_tracks, channel, enqueue, queue, queue_jump,
-            queue_remove, queue_move, queue_clear, queue_unclear, tracks, folders, playlists, playlist_new, playlist_add, playlist_order,
+            queue_remove, queue_move, queue_clear, queue_unclear, tracks, folders, playlists, filled, playlist_new, playlist_add, playlist_order,
             playlist_rename, playlist_delete, playlist_open, settings, change, add_folder, remove_folder, rescan, cut, ready, broken, panel, reveal, drag, fill, update, minimise, quit
         ])
         .build(tauri::generate_context!());

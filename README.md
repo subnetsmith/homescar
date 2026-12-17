@@ -66,6 +66,9 @@ Select songs or an album in the library and choose *Add to a playlist*, or keep 
 library's Playlists tab, where you can drag songs into order. Drop an `.m3u` or `.m3u8` file on Homescar to bring a
 playlist in from another player.
 
+Two lists at the top of that tab fill themselves: *Most played* and *Recently added*, up to 100 songs each. A song
+counts as played when it ends by itself, or when you move on after hearing more than half of it or four minutes.
+
 **Spotify playlists:** save one as a `.csv` with [Exportify](https://exportify.net), then drop it on Homescar or use
 *Open a playlist file...*. Homescar finds the songs you already have by their title and artist, and lists the rest by
 name. When you add one of those later, it fills its place by itself. Homescar doesn't download anything.
@@ -121,6 +124,7 @@ cargo test
 | `src/resample.rs` | The sample rate converter |
 | `src/queue.rs` | What plays next: shuffle, repeat, reordering |
 | `src/library.rs`, `src/playlists.rs` | Folders, tags, albums, covers, playlists |
+| `src/plays.rs` | Play counts, and the lists that fill themselves |
 | `src/settings.rs` | The settings and the player you picked |
 | `src/desk.rs` | The windows: docking, odd shapes, sizes, going home |
 | `ui/` | The pages. Every player's look is in `looks.css`, its pictures in `art/` and its sounds in `sounds/` |
@@ -131,7 +135,7 @@ cargo test
 1. **0.2** Skins: your own shapes and pictures in one file you can share, and old Winamp `.wsz` skins
 2. **0.3** Equaliser, crossfade, volume levelling, speed, your own keys
 3. **0.4** Jellyfin, internet radio, network shares
-4. **0.5** Visualisers, playlists that fill themselves, play counts, tag and cover editing
+4. **0.5** Visualisers, tag and cover editing
 5. **1.0** Alarm, Last.fm, ListenBrainz, Discord
 
 ## Licence

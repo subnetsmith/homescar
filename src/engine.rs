@@ -133,6 +133,10 @@ impl Engine {
     pub fn now(&self) -> (u64, f64) {
         (self.shared.uid.load(Relaxed), self.shared.at_ms.load(Relaxed) as f64 / 1000.0)
     }
+    /// Goes up with every play, seek and stop, and stays put when a song runs on by itself.
+    pub fn jumps(&self) -> u32 {
+        self.shared.epoch.load(Relaxed)
+    }
     pub fn bands(&self) -> [f32; BANDS] {
         let rate = self.shared.rate.load(Relaxed);
         if rate == 0 || self.paused() || self.shared.uid.load(Relaxed) == 0 {

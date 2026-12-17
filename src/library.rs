@@ -75,6 +75,7 @@ impl Library {
                  no INTEGER NOT NULL, disc INTEGER NOT NULL, year INTEGER NOT NULL, secs REAL NOT NULL,
                  kind TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT (unixepoch()));
              CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, songs TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS plays (path TEXT PRIMARY KEY, count INTEGER NOT NULL, last INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS saved (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .map_err(oops)?;

@@ -872,12 +872,10 @@ fn main() {
     // On COSMIC everything shares one window that doesn't move, so it can stay on Wayland, which knows where it takes clicks.
     #[cfg(target_os = "linux")]
     if desk::staged() {
-        // The renderer that hands pictures straight to the desktop leaves some AppImages blank, and drawing with the
-        // graphics card wipes out a piece wherever another's see-through edge lies over it.
-        for off in ["WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE"] {
-            if std::env::var_os(off).is_none() {
-                std::env::set_var(off, "1");
-            }
+        // Pages are still drawn by the graphics card, but handed over in ordinary memory: the only way two that overlap
+        // have been seen to come out right. Off altogether (WEBKIT_DISABLE_DMABUF_RENDERER), an old look stays under a new one.
+        if std::env::var_os("WEBKIT_DMABUF_RENDERER_FORCE_SHM").is_none() {
+            std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
         }
     } else if std::env::var_os("GDK_BACKEND").is_none() {
         std::env::set_var("GDK_BACKEND", "x11");

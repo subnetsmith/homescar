@@ -179,7 +179,10 @@ impl Desk {
             }
             let stage = stage.build()?;
             for (label, size, zoom) in self.zooms().filter(|z| z.0 != OVERLAY) {
-                stage.add_child(page(label), LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.0 * zoom, size.1 * zoom))?.hide()?;
+                let piece = stage.add_child(page(label), LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.0 * zoom, size.1 * zoom))?;
+                #[cfg(target_os = "linux")]
+                piece.with_webview(|w| draw_whole(&w.inner()))?;
+                piece.hide()?;
             }
             // nothing takes clicks until something is drawn
             self.reshape(app);
@@ -648,6 +651,28 @@ fn shape(g: &gtk::ApplicationWindow, rows: &[[i32; 4]]) {
     use gtk::prelude::WidgetExt;
     let rects: Vec<_> = rows.iter().map(|r| gtk::cairo::RectangleInt::new(r[0], r[1], r[2], r[3])).collect();
     g.input_shape_combine_region(Some(&gtk::cairo::Region::create_rectangles(&rects)));
+}
+
+/// Draws a page on a sheet of its own, then lays that over what's there. Left to itself WebKit paints the wrong strip
+/// when only part of a page needs drawing again (it counts from the bottom), and without a graphics card it wipes out
+/// the piece underneath.
+#[cfg(target_os = "linux")]
+fn draw_whole(page: &impl gtk::prelude::IsA<gtk::Widget>) {
+    use gtk::{cairo, glib::Propagation, prelude::WidgetExt};
+    let inside = std::cell::Cell::new(false);
+    page.connect_draw(move |page, cr| {
+        if inside.get() {
+            return Propagation::Proceed;
+        }
+        let size = page.allocation();
+        let Ok(sheet) = cr.target().create_similar(cairo::Content::ColorAlpha, size.width(), size.height()) else { return Propagation::Proceed };
+        let Ok(on_sheet) = cairo::Context::new(&sheet) else { return Propagation::Proceed };
+        inside.set(true);
+        page.draw(&on_sheet);
+        inside.set(false);
+        let _ = cr.set_source_surface(&sheet, 0.0, 0.0).and_then(|()| cr.paint());
+        Propagation::Stop
+    });
 }
 
 #[cfg(target_os = "linux")]

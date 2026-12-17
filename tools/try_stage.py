@@ -36,13 +36,13 @@ def windows():
     return found
 
 
-def colour(x, y):
-    got = subprocess.run(["import", "-window", "root", "-crop", f"20x20+{x}+{y}", "-resize", "1x1!", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+def colour(x, y, size="20x20"):
+    got = subprocess.run(["import", "-window", "root", "-crop", f"{size}+{x}+{y}", "-resize", "1x1!", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
     return tuple(got[:3])
 
 
-def drawn(x, y):
-    return max(abs(a - b) for a, b in zip(colour(x, y), BEHIND)) > 20
+def drawn(x, y, size="20x20"):
+    return max(abs(a - b) for a, b in zip(colour(x, y, size), BEHIND)) > 20
 
 
 def takes_click(x, y):
@@ -147,6 +147,28 @@ try:
     run("import", "-window", "root", str(out / "2 queue put away.png"))
     check("putting the queue away hides it", not drawn(*at(QUEUE, 100, 66)))
     check("and clicks go through where it was", takes_click(*at(QUEUE, 110, 76)) is False)
+
+    # again, with the library lying over the shell
+    homescar.terminate()
+    homescar.wait(10)
+    with sqlite3.connect(data / "homescar.db") as db:
+        places = {"shell": [150, 180], "panels": {"library": {"open": True, "at": [300, 120]}, "settings": {"open": True, "at": [1150, 200]}}}
+        db.execute("UPDATE saved SET value = ? WHERE key = 'app'", (json.dumps({"volume": 0.0, "places": places}),))
+    homescar = subprocess.Popen([app], stdout=log, stderr=log)
+    time.sleep(20)
+    run("import", "-window", "root", str(out / "3 library over the shell.png"))
+    check("the library is drawn down to its bottom edge", drawn(340, 590, "60x10"))
+    check("the shell shows through the library's see-through edge", drawn(302, 300, "8x40"))
+
+    def wear(x, y):
+        run("xdotool", "mousemove", str(x), str(y), "click", "1")
+        time.sleep(6)
+    wear(1224, 450)
+    run("import", "-window", "root", str(out / "4 tape.png"))
+    check("the tape recorder reaches below where the limpet did", drawn(200, 560))
+    wear(1224, 320)
+    run("import", "-window", "root", str(out / "5 limpet again.png"))
+    check("and is gone once the limpet is back on", not drawn(200, 560) and drawn(200, 300))
 finally:
     homescar.terminate()
     homescar.wait(10)

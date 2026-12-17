@@ -45,6 +45,10 @@ jobs:
       - name: Use the finished app like a person would
         if: runner.os == 'Linux'
         run: dbus-run-session -- python3 tools/try_linux.py "out/${{ matrix.as }}"
+      - name: And the one window COSMIC gets
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: python3 -m pip install -q python-xlib && dbus-run-session -- python3 tools/try_stage.py "out/${{ matrix.as }}"
       - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with: { name: linux-check, path: check/, if-no-files-found: ignore }
@@ -64,5 +68,8 @@ jobs:
             --rawfile win out/Homescar_x64-setup.exe.sig --rawfile lin out/Homescar_amd64.AppImage.sig \
             '{version: $v, pub_date: $date, platforms: {"windows-x86_64": {signature: $win, url: "\($base)/Homescar_x64-setup.exe"}, "linux-x86_64": {signature: $lin, url: "\($base)/Homescar_amd64.AppImage"}}}' > out/latest.json
           cat out/latest.json
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Homescar ${GITHUB_REF_NAME#v}" --generate-notes
+      # a tag with a dash (v0.1.3-cosmic-test) is a test: a pre-release, which the updater's releases/latest never sees
+      - run: |
+          test=(); case "$GITHUB_REF_NAME" in *-*) test=(--prerelease --latest=false);; esac
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Homescar ${GITHUB_REF_NAME#v}" --generate-notes "${test[@]}"
         env: { GH_TOKEN: "${{ github.token }}" }

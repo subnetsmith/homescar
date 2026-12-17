@@ -2,6 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2/capability",
   "identifier": "default",
   "description": "Homescar's own windows may listen for its events. Everything else they can do is a command in main.rs.",
-  "windows": ["shell", "library", "queue", "settings", "overlay"],
+  "windows": ["shell", "library", "queue", "settings", "overlay", "stage"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

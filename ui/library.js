@@ -7,7 +7,7 @@ const { listen } = window.__TAURI__.event;
 
 const piece = document.getElementById("piece"), well = document.getElementById("well"), top_ = document.getElementById("top");
 
-let songs = [], byId = new Map(), albums = [], now = null, rows = null, folders = [], lists = [];
+let songs = [], byId = new Map(), albums = [], now = null, rows = null, folders = [], lists = [], filled = [];
 // where you are: a view, and an album, artist or playlist opened inside it
 let view = { name: localStorage.tab ?? "albums" };
 
@@ -38,7 +38,7 @@ const matching = (list, text) => { const w = words(); return w.length ? list.fil
 const plural = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 const ids = (list) => list.map((t) => t.id);
-const playFrom = (list, i) => invoke("play_tracks", { ids: ids(list), start: i });
+const playFrom = (list, i) => list.length && invoke("play_tracks", { ids: ids(list), start: i });
 const shuffled = async (list) => { await invoke("set_shuffle", { on: true }); playFrom(list, Math.floor(Math.random() * list.length)); };
 const add = (list, next = false) => {
   invoke("enqueue", { ids: ids(list), next });
@@ -120,7 +120,7 @@ const VIEWS = {
     else well.replaceChildren(nothing());
   },
   playlists() {
-    const shown = matching(lists, (p) => fold(p.name));
+    const shown = matching([...filled, ...lists], (p) => fold(p.name));
     const open = async () => {
       const opened = await invoke("playlist_open").catch(note);
       if (!opened) return;
@@ -146,7 +146,7 @@ const VIEWS = {
   },
   playlist() {
     const p = lists.find((p) => p.id === view.playlist);
-    if (!p) return go({ name: "playlists" });
+    if (!p) return filled.some((p) => p.id === view.playlist) ? VIEWS.filled() : go({ name: "playlists" });
     const here = playable(p), away = p.songs.length - here.length;
     const order = (places) => invoke("playlist_order", { id: p.id, order: places }).catch(note);
     const places = p.songs.map((_, i) => i), without = (i) => order(places.toSpliced(i, 1));
@@ -174,6 +174,23 @@ const VIEWS = {
       move: (from, to) => order(places.toSpliced(from, 1).toSpliced(to, 0, from)),
     });
   },
+  // Homescar keeps these two itself, so there is nothing to rename, reorder or throw away
+  filled() {
+    const p = filled.find((p) => p.id === view.playlist), here = playable(p);
+    const head = el("div", { className: "head" }, el("div", {}, el("h1", { textContent: p.name }),
+      el("div", { className: "dim", textContent: here.length ? `${plural(here.length, "song")}, ${mins(here)}` : p.empty }),
+      el("div", { className: "keys" }, keyed("Play", () => playFrom(here, 0), true), keyed("Shuffle", () => here.length && shuffled(here)), keyed("Add to the queue", () => add(here)), keyed("Back", () => go({ name: "playlists" })))));
+    rows = list(well, {
+      above: head,
+      count: () => here.length,
+      row: (i) => {
+        const r = songRow(here, i, false);
+        if (p.songs[i].plays) r.lastChild.before(el("span", { className: "dim", style: "width:56px;flex:none;text-align:right", textContent: plural(p.songs[i].plays, "play") }));
+        return r;
+      },
+      enter: (i) => playFrom(here, i),
+    });
+  },
   folders() {
     const music = keyed("Use my Music folder", () => grab(true), !folders.length);
     well.replaceChildren(el("div", { className: "note" },
@@ -198,9 +215,17 @@ function show() {
   VIEWS[view.album !== undefined ? "album" : view.playlist ? "playlist" : view.name]();
 }
 
+// a song that isn't in `songs` yet is left out until the next refill
+const fill = ([played, added]) => (filled = [
+  { id: "played", name: "Most played", empty: "A song turns up here once it has played to the end, or past halfway.", songs: played.filter(([id]) => byId.has(id)).map(([track, plays]) => ({ track, plays })) },
+  { id: "added", name: "Recently added", empty: "The newest songs in your folders turn up here.", songs: added.filter((id) => byId.has(id)).map((track) => ({ track })) },
+]);
+
 async function refill() {
-  [songs, folders, lists] = await Promise.all([invoke("tracks"), invoke("folders"), invoke("playlists")]);
+  let auto;
+  [songs, folders, lists, auto] = await Promise.all([invoke("tracks"), invoke("folders"), invoke("playlists"), invoke("filled")]);
   byId = new Map(songs.map((t) => [t.id, t]));
+  fill(auto);
   const by = new Map();
   for (const t of songs) {
     t.text = fold([t.title, t.artist, t.album, t.album_artist].join(" "));
@@ -236,13 +261,20 @@ addEventListener("keydown", (e) => {
 await listen("now", (e) => hear(e.payload));
 await listen("scan", (e) => note(`Looking... ${plural(e.payload, "song")}`));
 await listen("library", refill);
-await listen("playlists", async () => {
-  lists = await invoke("playlists");
-  if (view.name !== "playlists") return;
+function again() {
   const at = rows?.at() ?? -1, top = well.scrollTop, focus = document.activeElement.matches("[role=listbox]");
   show();
   well.scrollTop = top;
   rows.select(at, focus);
+}
+await listen("playlists", async () => {
+  lists = await invoke("playlists");
+  if (view.name === "playlists") again();
+});
+await listen("played", async () => {
+  fill(await invoke("filled"));
+  // not under someone's hands: your own lists don't change, and a box that's open stays open
+  if (view.name === "playlists" && !lists.some((p) => p.id === view.playlist) && !well.querySelector("dialog")) again();
 });
 // show the song that's playing, in its album
 await listen("reveal", () => {

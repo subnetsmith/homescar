@@ -78,6 +78,15 @@ const sizes = el("div", { className: "keys" }, ...[100, 125, 150, 200].map((s) =
 const sized = () => [...sizes.children].forEach((b) => { const on = +b.value === (settings.size || 100); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
 sized();
 
+const LEVELS = [["off", "Off"], ["song", "By song"], ["album", "By album"]];
+const levels = el("div", { className: "keys" }, ...LEVELS.map(([v, words]) => {
+  const b = el("button", { className: "key", textContent: words, onclick: () => { change({ level: v }); levelled(); } });
+  b.value = v;
+  return b;
+}));
+const levelled = () => [...levels.children].forEach((b) => { const on = b.value === settings.level; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+levelled();
+
 const sleeps = el("div", { className: "keys" }, ...SLEEP.map((m) => {
   const b = el("button", { className: "key", textContent: m === 0 ? "Off" : m < 0 ? "End of this song" : `${m} min`, onclick: () => invoke("sleep", { minutes: m }) });
   b.value = m;
@@ -123,6 +132,8 @@ well.append(el("div", { className: "settings" },
   el("h1", { textContent: "Shells" }), shells, el("h1", { textContent: "Things" }), things, el("h1", { textContent: "Plain players" }), cards, kept,
   el("h1", { textContent: "Your own colours" }), colours, keep,
   el("h1", { textContent: "Size" }), sizes, el("h1", { textContent: "Player" }), tick("on_top", "Keep on top of other windows"), tick("play_on_start", "Start playing when Homescar opens"), tick("time_left", "Show the time left, not the length"),
+  el("h1", { textContent: "Level the volume" }), levels,
+  el("p", { className: "dim", textContent: "Uses the ReplayGain tags in your files, from the next song. Songs without them play as they are." }),
   el("h1", { textContent: "Sleep" }), sleeps, sleepLeft,
   el("h1", { textContent: "Sounds of the player" }), el("p", { className: "dim", textContent: "Keys click, tape clunks, the television warms up. The plain players are silent." }),
   tick("clicks_off", "Mute them"), el("label", { className: "tick" }, "How loud", clicking),

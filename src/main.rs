@@ -41,6 +41,13 @@ struct Hub {
     sleep: Mutex<Sleep>,
 }
 
+impl Hub {
+    fn settings(&self) -> Settings {
+        let saved = self.library.saved("settings");
+        saved.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+}
+
 impl Source for Hub {
     fn path(&self, uid: u64) -> Option<PathBuf> {
         let track = lock(&self.queue).track(uid)?;
@@ -52,6 +59,13 @@ impl Source for Hub {
             return None;
         }
         lock(&self.queue).after(uid)
+    }
+    fn gain(&self, uid: u64) -> f32 {
+        let (level, track) = (self.settings().level, lock(&self.queue).track(uid));
+        match track {
+            Some(t) if level != settings::Level::Off => self.library.level(t, level == settings::Level::Album),
+            _ => 1.0,
+        }
     }
     fn failed(&self, uid: u64) {
         let track = lock(&self.queue).track(uid);
@@ -624,8 +638,7 @@ fn told<T>(app: &AppHandle, done: Res<T>) -> Res<T> {
 
 #[tauri::command]
 fn settings(me: Me) -> Settings {
-    let saved = me.hub.library.saved("settings");
-    saved.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    me.hub.settings()
 }
 
 #[tauri::command(async)]

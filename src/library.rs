@@ -73,12 +73,24 @@ impl Library {
                  path TEXT NOT NULL UNIQUE, mtime INTEGER NOT NULL, size INTEGER NOT NULL,
                  title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, album_artist TEXT NOT NULL,
                  no INTEGER NOT NULL, disc INTEGER NOT NULL, year INTEGER NOT NULL, secs REAL NOT NULL,
-                 kind TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT (unixepoch()));
+                 kind TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT (unixepoch()),
+                 track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);
              CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, songs TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS plays (path TEXT PRIMARY KEY, count INTEGER NOT NULL, last INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS saved (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .map_err(oops)?;
+        if db.prepare("SELECT track_gain FROM tracks LIMIT 0").is_err() {
+            // a library from before levelling: every song's tags are read again at the next scan
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE tracks ADD COLUMN track_gain REAL; ALTER TABLE tracks ADD COLUMN track_peak REAL;
+                 ALTER TABLE tracks ADD COLUMN album_gain REAL; ALTER TABLE tracks ADD COLUMN album_peak REAL;
+                 UPDATE tracks SET mtime = -1;
+                 COMMIT;",
+            )
+            .map_err(oops)?;
+        }
         Ok(Self(Mutex::new(db)))
     }
 
@@ -113,6 +125,20 @@ impl Library {
         let mut albums = ids.into_iter().map(|id| self.track(id).map(|t| album_of(&t)));
         let Some(Some(first)) = albums.next() else { return false };
         !first.0.is_empty() && albums.all(|a| a.as_ref() == Some(&first))
+    }
+
+    /// How much to scale a song by to level it: by its album's gain if `album` and it has one, else by its own.
+    pub fn level(&self, id: i64, album: bool) -> f32 {
+        let sql = "SELECT track_gain, track_peak, album_gain, album_peak FROM tracks WHERE id = ?1";
+        let got = self.db().query_row(sql, [id], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]));
+        let Ok([tg, tp, ag, ap]) = got else { return 1.0 };
+        let (song, whole) = ((tg, tp), (ag, ap));
+        let (first, then) = if album { (whole, song) } else { (song, whole) };
+        match (first.0, then.0) {
+            (Some(db), _) => level(db, first.1),
+            (None, Some(db)) => level(db, then.1),
+            _ => 1.0,
+        }
     }
 
     pub fn path(&self, id: i64) -> Option<PathBuf> {
@@ -183,15 +209,18 @@ impl Library {
                 // a video may be silent, or have a kind of sound that can't be played
                 _ if is_video(entry.path()) && crate::engine::Song::open(entry.path(), 0.0).is_err() => {}
                 _ => {
-                    let t = read_tags(entry.path());
+                    let (t, g) = read_tags(entry.path());
                     self.db()
                         .execute(
-                            "INSERT INTO tracks (folder, path, mtime, size, title, artist, album, album_artist, no, disc, year, secs, kind)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                            "INSERT INTO tracks (folder, path, mtime, size, title, artist, album, album_artist, no, disc, year, secs, kind,
+                                 track_gain, track_peak, album_gain, album_peak)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
                              ON CONFLICT (path) DO UPDATE SET folder = ?1, mtime = ?3, size = ?4, title = ?5, artist = ?6, album = ?7,
-                                 album_artist = ?8, no = ?9, disc = ?10, year = ?11, secs = ?12, kind = ?13, missing = 0",
+                                 album_artist = ?8, no = ?9, disc = ?10, year = ?11, secs = ?12, kind = ?13, missing = 0,
+                                 track_gain = ?14, track_peak = ?15, album_gain = ?16, album_peak = ?17",
                             params![
-                                folder.id, path, mtime, size, t.title, t.artist, t.album, t.album_artist, t.no, t.disc, t.year, t.secs, t.kind
+                                folder.id, path, mtime, size, t.title, t.artist, t.album, t.album_artist, t.no, t.disc, t.year, t.secs, t.kind,
+                                g[0], g[1], g[2], g[3]
                             ],
                         )
                         .map_err(oops)?;
@@ -328,7 +357,8 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Track> {
 }
 
 /// Tags are whatever someone once typed: trimmed, length-capped, and never trusted to be there.
-fn read_tags(path: &Path) -> Track {
+/// A song's tags, and its ReplayGain: song gain and peak, album gain and peak.
+fn read_tags(path: &Path) -> (Track, [Option<f64>; 4]) {
     let clean = |s: Option<&str>| s.map(|s| s.trim().chars().filter(|c| !c.is_control()).take(400).collect::<String>()).filter(|s| !s.is_empty());
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("?").to_string();
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_uppercase();
@@ -336,7 +366,8 @@ fn read_tags(path: &Path) -> Track {
         id: 0, title: name, artist: String::new(), album: String::new(), album_artist: String::new(),
         no: 0, disc: 0, year: 0, secs: 0.0, kind: ext.clone(), group: 0, path: String::new(),
     };
-    let Ok(file) = lofty::read_from_path(path) else { return t };
+    let mut gain = [None; 4];
+    let Ok(file) = lofty::read_from_path(path) else { return (t, gain) };
     let p = file.properties();
     t.secs = p.duration().as_secs_f64();
     let rate = p.sample_rate().map_or(String::new(), |r| format!(" {}", r as f64 / 1000.0));
@@ -355,8 +386,23 @@ fn read_tags(path: &Path) -> Track {
         t.no = tag.track().unwrap_or(0);
         t.disc = tag.disk().unwrap_or(0);
         t.year = tag.date().map_or(0, |d| d.year as u32);
+        // "-6.5 dB", "0.98"; Opus's R128 is 256ths of a dB to -23 LUFS, 5 dB below ReplayGain's -18
+        let num = |k: ItemKey| tag.get_string(k).and_then(|s| s.trim().trim_end_matches("dB").trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+        let r128 = |k: ItemKey| num(k).map(|v| v / 256.0 + 5.0);
+        gain = [
+            r128(ItemKey::R128TrackGain).or(num(ItemKey::ReplayGainTrackGain)),
+            num(ItemKey::ReplayGainTrackPeak),
+            r128(ItemKey::R128AlbumGain).or(num(ItemKey::ReplayGainAlbumGain)),
+            num(ItemKey::ReplayGainAlbumPeak),
+        ];
     }
-    t
+    (t, gain)
+}
+
+/// A gain in dB as a multiplier, never so much it clips: no louder than its peak allows, or than +6 dB without one.
+pub fn level(db: f64, peak: Option<f64>) -> f32 {
+    let most = peak.filter(|p| *p > 0.0).map_or(10f64.powf(6.0 / 20.0), |p| 1.0 / p);
+    10f64.powf(db.clamp(-60.0, 24.0) / 20.0).min(most) as f32
 }
 
 #[cfg(test)]
@@ -426,6 +472,81 @@ mod tests {
 
         lib.remove_folder(lib.folders().unwrap()[0].id).unwrap();
         assert!(ids(&lib).is_empty() && music.join("sub/two.flac").exists());
+        drop(lib);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn levelling_never_clips() {
+        let near = |got: f32, want: f64| (got as f64 - want).abs() < 1e-4;
+        assert!(near(level(-6.0, None), 0.501187));
+        assert!(near(level(-6.0, Some(1.2)), 0.501187), "quieter is never capped up");
+        assert!(near(level(12.0, None), 1.995262), "+6 dB at most without a peak");
+        assert!(near(level(12.0, Some(0.25)), 3.981072), "a low peak leaves room");
+        assert!(near(level(12.0, Some(0.5)), 2.0), "no louder than 1/peak");
+        assert!(near(level(0.0, Some(1.25)), 0.8), "already over full scale");
+        assert!(near(level(1e9, Some(0.0)), 1.995262), "nonsense in a tag");
+    }
+
+    #[test]
+    fn levelling_tags_are_read_and_old_libraries_read_them_again() {
+        use lofty::config::WriteOptions;
+        use lofty::tag::{Tag, TagExt, TagType};
+        let dir = std::env::temp_dir().join(format!("homescar-gain-{}", std::process::id()));
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+
+        // Opus keeps R128: 256ths of a dB against -23 LUFS, so 5 dB more against ReplayGain's -18
+        let opus = music.join("r128.opus");
+        std::fs::copy("tests/tone.opus", &opus).unwrap();
+        let mut tag = Tag::new(TagType::VorbisComments);
+        tag.insert_text(ItemKey::R128TrackGain, "-2560".into());
+        tag.insert_text(ItemKey::R128AlbumGain, "256".into());
+        tag.save_to_path(&opus, WriteOptions::default()).unwrap();
+        assert_eq!(read_tags(&opus).1, [Some(-5.0), None, Some(6.0), None]);
+
+        let wav = music.join("rg.wav");
+        std::fs::rename(crate::engine::tests::wav("gain", 44100, (0..4410).map(|_| 0.0)), &wav).unwrap();
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::ReplayGainTrackGain, "-7.25 dB".into());
+        tag.insert_text(ItemKey::ReplayGainTrackPeak, "0.5".into());
+        tag.insert_text(ItemKey::ReplayGainAlbumGain, "+3.5 dB".into());
+        tag.insert_text(ItemKey::ReplayGainAlbumPeak, "loud".into());
+        tag.save_to_path(&wav, WriteOptions::default()).unwrap();
+        assert_eq!(read_tags(&wav).1, [Some(-7.25), Some(0.5), Some(3.5), None]);
+
+        // a library from before levelling, with a song already in it
+        let file = dir.join("old.db");
+        let old = Connection::open(&file).unwrap();
+        old.execute_batch(&format!(
+            "CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);
+             CREATE TABLE tracks (
+                 id INTEGER PRIMARY KEY, folder INTEGER NOT NULL REFERENCES folders ON DELETE CASCADE,
+                 path TEXT NOT NULL UNIQUE, mtime INTEGER NOT NULL, size INTEGER NOT NULL,
+                 title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, album_artist TEXT NOT NULL,
+                 no INTEGER NOT NULL, disc INTEGER NOT NULL, year INTEGER NOT NULL, secs REAL NOT NULL,
+                 kind TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT (unixepoch()));
+             INSERT INTO folders VALUES (1, '{}');
+             INSERT INTO tracks (id, folder, path, mtime, size, title, artist, album, album_artist, no, disc, year, secs, kind, added)
+                 VALUES (7, 1, '{}', {}, {}, 'Mine', '', '', '', 0, 0, 0, 0.1, 'WAV', 1000);",
+            music.display(),
+            wav.display(),
+            wav.metadata().unwrap().modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_secs(),
+            wav.metadata().unwrap().len()
+        ))
+        .unwrap();
+        drop(old);
+        let lib = Library::open(&file).unwrap();
+        assert_eq!(lib.level(7, false), 1.0, "not read yet");
+        lib.scan(&|_| ()).unwrap();
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        assert!(near(lib.level(7, false), 10f32.powf(-7.25 / 20.0)));
+        assert!(near(lib.level(7, true), 10f32.powf(3.5 / 20.0)), "album gain, +6 dB cap as its peak is nonsense");
+        let added: i64 = lib.db().query_row("SELECT added FROM tracks WHERE id = 7", [], |r| r.get(0)).unwrap();
+        assert_eq!(added, 1000, "the same song, not a new one");
+        let opus_id: i64 = lib.db().query_row("SELECT id FROM tracks WHERE path LIKE '%r128.opus'", [], |r| r.get(0)).unwrap();
+        assert!(near(lib.level(opus_id, false), 10f32.powf(-5.0 / 20.0)));
+        assert!(near(lib.level(opus_id, true), 10f32.powf(6.0 / 20.0)));
         drop(lib);
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -33,6 +33,10 @@ pub trait Source: Send + Sync + 'static {
     fn next(&self, uid: u64) -> Option<u64>;
     /// This one could not be played.
     fn failed(&self, uid: u64);
+    /// What to multiply this song's sound by to level it.
+    fn gain(&self, _uid: u64) -> f32 {
+        1.0
+    }
 }
 
 struct Block {
@@ -342,6 +346,8 @@ fn run(mut uid: u64, mut at: f64, rate: u32, source: &dyn Source, send: &mut dyn
         let opened = source.path(uid).ok_or_else(|| "it's gone".to_string()).and_then(|p| Song::open(&p, at));
         match opened {
             Ok(mut song) => {
+                // set once a song, so an album played through stays gapless and keeps its own loud and quiet
+                let gain = source.gain(uid);
                 let mut begin = at;
                 let mut raw = vec![];
                 let mut got_any = false;
@@ -350,6 +356,9 @@ fn run(mut uid: u64, mut at: f64, rate: u32, source: &dyn Source, send: &mut dyn
                         continue;
                     }
                     got_any = true;
+                    if gain != 1.0 {
+                        raw.iter_mut().for_each(|f| *f = f.map(|v| v * gain));
+                    }
                     if resampler.as_ref().map(|r| r.0) != Some(from) {
                         if let Some((_, r)) = &mut resampler {
                             r.flush(&mut pending);
@@ -552,7 +561,7 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     struct Files(Vec<PathBuf>);
@@ -566,7 +575,7 @@ mod tests {
         fn failed(&self, _: u64) {}
     }
 
-    fn wav(name: &str, rate: u32, samples: impl Iterator<Item = f64>) -> PathBuf {
+    pub(crate) fn wav(name: &str, rate: u32, samples: impl Iterator<Item = f64>) -> PathBuf {
         let data: Vec<u8> = samples
             .flat_map(|v| {
                 let b = ((v * 32767.0).round() as i16).to_le_bytes();

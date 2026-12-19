@@ -85,6 +85,7 @@ borderless mode there.
 
 - Plays FLAC, MP3, AAC and Apple Lossless (M4A), Ogg Vorbis, Opus, WAV and AIFF, and the sound of MP4 videos.
 - Plays albums without gaps, including MP3s, whose files have silence added at both ends.
+- Levels the volume from ReplayGain tags (Opus's R128 too), by album or by song, and never so far that it clips.
 - Converts sample rates with its own filter, tested to come out accurate to better than 16 bits.
 - Keeps an album together when a guest on one song would split it in two.
 - Hides the songs on a drive you unplug, and brings them back when you plug it in.
@@ -133,7 +134,7 @@ cargo test
 ## What comes next
 
 1. **0.2** Skins: your own shapes and pictures in one file you can share, and old Winamp `.wsz` skins
-2. **0.3** Equaliser, crossfade, volume levelling, speed, your own keys
+2. **0.3** Equaliser, crossfade, speed, your own keys
 3. **0.4** Jellyfin, internet radio, network shares
 4. **0.5** Visualisers, tag and cover editing
 5. **1.0** Alarm, Last.fm, ListenBrainz, Discord

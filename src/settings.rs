@@ -19,9 +19,21 @@ pub struct Settings {
     /// How loud the sounds the player itself makes are, in percent. None: never changed.
     clicks: Option<u8>,
     clicks_off: bool,
+    /// Play loud and quiet songs at about the same level, by their ReplayGain tags.
+    pub level: Level,
     theme: Theme,
     /// Themes the user made and kept.
     mine: Vec<Theme>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Off,
+    Song,
+    /// An album keeps its own loud and quiet parts. Songs on their own go by their song gain.
+    #[default]
+    Album,
 }
 
 /// Colours by name, as `#rrggbb`. One that isn't given keeps its usual colour.
@@ -73,6 +85,10 @@ mod tests {
         for size in ["-1", "50", "201", "1e9"] {
             assert!(!serde_json::from_str::<Settings>(&format!(r#"{{"size":{size}}}"#)).is_ok_and(|s| s.sound()), "{size}");
         }
+        // a level that isn't one of the three doesn't get as far as sound()
+        assert!(serde_json::from_str::<Settings>(r#"{"level":"loud"}"#).is_err());
+        assert!(serde_json::from_str::<Settings>(r#"{"level":"song"}"#).is_ok_and(|s| s.level == Level::Song && s.sound()));
+        assert!(Settings::default().level == Level::Album);
         for bad in ["", "red", "#12345", "#12345g", "#1234567", "url(x)", "#12é45"] {
             assert!(!with(bad).sound(), "{bad}");
         }
